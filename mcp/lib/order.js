@@ -4,11 +4,18 @@
 //   prepare_order  reads the basket, prices it with the saved payment method and
 //                  saved address, and returns the exact quote and a confirm token.
 //                  It places nothing.
+//                  It also builds the exact purchase body place_order will send
+//                  (items as wolt.com's web client builds them, see
+//                  lib/purchase-items.js) and checks it against the web
+//                  client's purchase type and the checkout preview Wolt priced
+//                  from the same items; a basket that fails gets no token.
 //   place_order    takes only that token. The token is random, single use, lives
-//                  10 minutes, and is bound to a hash of the quote. Before the
-//                  one purchase request goes out, the quote is rebuilt from
-//                  scratch; if anything in it changed (basket, total, address,
-//                  payment method, tip, time), no request is sent.
+//                  10 minutes, and is bound to a hash of the quote and of the
+//                  purchase items. Before the one purchase request goes out,
+//                  both are rebuilt from scratch; if anything changed (basket,
+//                  catalog items, total, address, payment method, tip, time),
+//                  no request is sent. A 424 from Wolt ("items or prices
+//                  changed") is reported as such and never retried.
 //
 // Nothing here takes, types or stores card details: the purchase names the
 // saved method by its id, and the quote shows only its label and last 4 digits.
@@ -23,6 +30,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { woltFetch } from "./http.js";
 import { checkoutPreview } from "./checkout.js";
+import { CartLineError, MENU_ITEMS_SOURCE } from "./purchase-items.js";
 import { getOrder, getOrderHistory } from "./account.js";
 import { mapPool } from "./plan.js";
 
@@ -136,12 +144,18 @@ function serviceFeeOf(preview) {
 async function snapshot({ venueId, venueSlug, lat, lon, tip, preorderMs }) {
   const payment = await savedPaymentMethod();
   const address = await savedAddressFor(lat, lon);
-  const preview = await checkoutPreview({
-    venueId, venueSlug, lat, lon, tip,
-    paymentMethods: [{ id: payment.id, type: payment.type }],
-    deliveryInfoId: address.id,
-    preorderTime: preorderMs
-  });
+  let preview;
+  try {
+    preview = await checkoutPreview({
+      venueId, venueSlug, lat, lon, tip,
+      paymentMethods: [{ id: payment.id, type: payment.type }],
+      deliveryInfoId: address.id,
+      preorderTime: preorderMs
+    });
+  } catch (e) {
+    if (e instanceof CartLineError) throw new OrderRefused(`This basket can't be ordered as it stands: ${e.message}. Fix the basket, then call prepare_order again.`);
+    throw e;
+  }
   const raw = preview.raw || {};
   if (raw.purchasing_disabled) throw new OrderRefused(`Wolt says this basket can't be bought right now: ${JSON.stringify(raw.purchasing_disabled).slice(0, 200)}`);
   if (typeof preview.payableAmount !== "number" || typeof raw.purchase_validation?.end_amount !== "number") {
@@ -164,7 +178,8 @@ async function snapshot({ venueId, venueSlug, lat, lon, tip, preorderMs }) {
     currency,
     addressId: address.id,
     paymentId: payment.id,
-    preorderMs
+    preorderMs,
+    purchaseItems: sha256(JSON.stringify(basket.purchaseItems))
   };
   const fmt = (a) => formatMinor(a, currency);
   const quote = {
@@ -181,7 +196,13 @@ async function snapshot({ venueId, venueSlug, lat, lon, tip, preorderMs }) {
     eta: etaOf(raw, preorderMs),
     ...(preview.warnings.length ? { warnings: preview.warnings } : {})
   };
-  return { fingerprint, hash: sha256(JSON.stringify(fingerprint)), quote, preview, payment, address };
+  const snap = { fingerprint, hash: sha256(JSON.stringify(fingerprint)), quote, preview, payment, address };
+  // The purchase body, minus the per-attempt nonce and timestamp, checked now so
+  // a basket Wolt would refuse gets no token.
+  snap.draft = purchaseDraft(snap);
+  const problems = checkPurchaseBody(snap.draft, preview);
+  if (problems.length) throw new OrderRefused(`The purchase this basket would send fails validation, so no token was issued: ${problems.join("; ")}.`);
+  return snap;
 }
 
 export async function prepareOrder({ venueId = null, venueSlug = null, lat, lon, tip = 0, deliveryTime = null }) {
@@ -210,57 +231,119 @@ export async function prepareOrder({ venueId = null, venueSlug = null, lat, lon,
 }
 
 function changedFields(a, b) {
-  const names = { venueId: "venue", basketId: "basket", items: "basket items", subtotal: "subtotal", deliveryFee: "delivery fee", serviceFee: "service fee", tip: "tip", total: "total", currency: "currency", addressId: "delivery address", paymentId: "payment method", preorderMs: "delivery time" };
+  const names = { venueId: "venue", basketId: "basket", items: "basket items", purchaseItems: "catalog items (checksum, VAT or category)", subtotal: "subtotal", deliveryFee: "delivery fee", serviceFee: "service fee", tip: "tip", total: "total", currency: "currency", addressId: "delivery address", paymentId: "payment method", preorderMs: "delivery time" };
   return Object.keys(names).filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k])).map((k) => names[k]);
 }
 
-function purchaseBody(snap, nonce) {
+// The purchase body the web client sends (its purchase builder, field for
+// field, for a card payment to a saved address), except client_nonce and
+// signature_datetime, which belong to the attempt and are added at send time.
+// Optional fields the web client leaves undefined are left out here too.
+function purchaseDraft(snap) {
   const { preview, payment, address, fingerprint } = snap;
   const raw = preview.raw;
   const pv = raw.purchase_validation;
   const eta = etaOf(raw, null);
-  return {
-    client_nonce: nonce,
-    signature_datetime: { $date: now() },
-    signature: "N/A",
-    type: "purchase",
-    pricing_model_version: 2023,
+  const opt = (v) => (v == null ? undefined : v);
+  return JSON.parse(JSON.stringify({
     language: "en",
     currency: fingerprint.currency,
-    venue_id: fingerprint.venueId,
-    to_type: "venue",
-    device_channel: "browser",
-    delivery_method: "homedelivery",
-    delivery_info: { id: { $oid: address.id }, use_last_100m_address_picker: true },
     client_pre_estimate: eta?.minMinutes != null ? `${eta.minMinutes}-${eta.maxMinutes}` : "",
     consumer_comment: "",
-    items: preview.basket.items.map((it) => ({
-      id: it.id,
-      name: it.name,
-      count: it.count,
-      baseprice: it.base_price,
-      end_amount: it.end_amount,
-      alcohol_percentage: (it.alcohol_permille || 0) / 10,
-      from_recommendation: false,
-      options: it.options.map((o) => ({ id: o.id, values: Object.fromEntries(o.values.map((v) => [v.id, v.count])) })),
-      ...(it.weighted_item_info ? { weighted_item_info: it.weighted_item_info } : {})
-    })),
+    corporate_order_comment: "",
+    delivery_method: "homedelivery",
+    end_amount_rounding: opt(pv.end_amount_rounding),
+    items: preview.basket.purchaseItems,
+    type: "purchase",
+    signature: "N/A",
+    pricing_model_version: 2023,
     payment_method_type: payment.type,
     payment_method_id: payment.id,
     end_amount: pv.end_amount,
-    ...(pv.end_amount_rounding != null ? { end_amount_rounding: pv.end_amount_rounding } : {}),
-    ...(pv.delivery_price != null ? { delivery_price: pv.delivery_price } : {}),
-    ...(pv.bag_fee != null ? { bag_fee: pv.bag_fee } : {}),
-    tip_amount: fingerprint.tip || null,
+    tip_amount: fingerprint.tip ? Math.round(fingerprint.tip) : null,
     no_credits_or_tokens: true,
+    device_channel: "browser",
+    to_type: "venue",
+    venue_id: fingerprint.venueId,
+    browser_info: BROWSER_INFO,
+    bag_fee: opt(pv.bag_fee),
+    credits_amount: opt(pv.credits_amount),
+    ...(fingerprint.preorderMs != null ? { preorder: true, preorder_time: { $date: fingerprint.preorderMs } } : {}),
+    delivery_info: { id: { $oid: address.id }, use_last_100m_address_picker: true },
+    delivery_price: opt(pv.delivery_price),
     discounts: pv.discounts || [],
     offers: pv.offers || [],
     surcharges: pv.surcharges || [],
     use_token: pv.use_token ?? false,
-    ...(raw.id ? { checkout_id: raw.id } : {}),
-    ...(fingerprint.preorderMs != null ? { preorder: true, preorder_time: { $date: fingerprint.preorderMs } } : {})
-  };
+    menu_items_source: MENU_ITEMS_SOURCE,
+    checkout_id: opt(raw.id)
+  }));
 }
+
+// What a browser reports for 3-D Secure; this server has no screen, so a
+// fixed, ordinary desktop profile.
+const BROWSER_INFO = { color_depth: 24, java_enabled: false, language: "en-US", screen_height: 1080, screen_width: 1920, time_zone_offset: 0 };
+
+const isNum = (v) => typeof v === "number" && Number.isFinite(v);
+const isStr = (v) => typeof v === "string";
+const isObjectId = (v) => isStr(v) && /^[a-f0-9]{24}$/.test(v);
+const isLocalized = (v) => Array.isArray(v) && v.length > 0 && v.every((n) => n && isStr(n.lang) && isStr(n.value));
+
+// The purchase body against the web client's own purchase type (the fields it
+// requires, with their types) and against the checkout preview Wolt priced:
+// the same items with the same counts and line totals, and the payable total
+// it returned. Returns the problems found; none means it passes.
+export function checkPurchaseBody(body, preview) {
+  const problems = [];
+  const need = (ok, what) => { if (!ok) problems.push(what); };
+  need(isStr(body.currency) && body.currency.length === 3, "currency");
+  need(isObjectId(body.venue_id), "venue_id");
+  need(body.type === "purchase" && body.signature === "N/A" && body.to_type === "venue", "type/signature/to_type");
+  need(body.menu_items_source === MENU_ITEMS_SOURCE, "menu_items_source");
+  need(isNum(body.pricing_model_version) && isStr(body.client_pre_estimate) && isStr(body.language), "pricing_model_version/client_pre_estimate/language");
+  need(isStr(body.payment_method_id) && body.payment_method_id !== "" && isStr(body.payment_method_type), "payment method");
+  need(isNum(body.end_amount) && body.end_amount > 0, "end_amount");
+  need(body.tip_amount === null || isNum(body.tip_amount), "tip_amount");
+  need(isObjectId(body.delivery_info?.id?.$oid), "delivery_info (saved address)");
+  need(isStr(body.checkout_id) && body.checkout_id !== "", "checkout_id from the checkout preview");
+  for (const k of ["discounts", "offers", "surcharges"]) need(Array.isArray(body[k]) && body[k].every(isStr), k);
+  const bi = body.browser_info;
+  need(!!bi && ["color_depth", "screen_height", "screen_width", "time_zone_offset"].every((k) => isNum(bi[k])) && typeof bi.java_enabled === "boolean" && isStr(bi.language), "browser_info");
+
+  const items = Array.isArray(body.items) ? body.items : [];
+  need(items.length > 0, "items");
+  items.forEach((it, i) => {
+    const at = `item ${i + 1} (${it?.id})`;
+    need(isObjectId(it.id), `${at}: id`);
+    need(isLocalized(it.name), `${at}: name`);
+    need(isStr(it.checksum) && it.checksum !== "", `${at}: catalog checksum`);
+    need(isNum(it.baseprice) && isNum(it.end_amount) && isNum(it.alcohol_percentage), `${at}: prices`);
+    need(typeof it.from_recommendation === "boolean" && Array.isArray(it.options), `${at}: from_recommendation/options`);
+    need(!("category" in it) && !("exclude_from_discounts" in it), `${at}: carries fields the web client strips`);
+    if (it.weighted_item_info) {
+      const w = it.weighted_item_info;
+      need(it.count === 1 && ["count", "grams_per_step", "price_per_kg", "purchased_weight_in_grams"].every((k) => isNum(w[k]))
+        && ["grams", "number_of_items"].includes(w.weighted_item_input_type), `${at}: weighted_item_info`);
+    } else need(Number.isInteger(it.count) && it.count > 0, `${at}: count`);
+    for (const o of it.options || []) {
+      need(isStr(o.id) && ["Bool", "Choice", "Multichoice"].includes(o.type) && isLocalized(o.name) && Array.isArray(o.values), `${at}: option ${o.id}`);
+      for (const v of o.values || []) need(isStr(v.id) && isNum(v.count) && isNum(v.price) && isLocalized(v.name), `${at}: option value ${v.id}`);
+    }
+  });
+
+  // The same items the checkout preview priced, line for line.
+  const priced = preview.basket.items;
+  need(priced.length === items.length && priced.every((m, i) => {
+    const it = items[i];
+    return !!it && m.id === it.id && m.end_amount === it.end_amount && m.base_price === it.baseprice
+      && (it.weighted_item_info ? m.is_weighted_item : m.count === it.count);
+  }), "items differ from what the checkout preview priced");
+  need(preview.raw?.purchase_validation?.end_amount === body.end_amount, "end_amount differs from the checkout preview");
+  return problems;
+}
+
+// Wolt's error code for "some items or prices have changed, reloading menu".
+const ITEMS_CHANGED = 424;
 
 // SPENDS REAL MONEY. Sends at most one purchase request, and only for a live,
 // unused token whose quote still matches Wolt's current numbers.
@@ -285,7 +368,11 @@ export async function placeOrder(confirmToken) {
     throw new OrderRefused(`Nothing was ordered: the quote changed since prepare_order (${changed.join(", ") || "details"}). Call prepare_order again and confirm the new quote with the user.`);
   }
 
-  const r = await woltFetch(PURCHASE_URL, { method: "POST", body: purchaseBody(snap, rec.nonce), retry: false });
+  const body = { client_nonce: rec.nonce, signature_datetime: { $date: now() }, ...snap.draft };
+  const r = await woltFetch(PURCHASE_URL, { method: "POST", body, retry: false });
+  if (!r.ok && (r.status === ITEMS_CHANGED || r.json?.error_code === ITEMS_CHANGED)) {
+    throw new OrderRefused("Wolt refused the order: prices/items changed (error 424), so nothing was ordered. Run prepare_order again and confirm the new quote with the user; this token is spent and is never retried.");
+  }
   if (!r.ok) {
     const msg = r.json?.msg || r.json?.title || r.text.slice(0, 200);
     throw new Error(`Wolt refused the order: HTTP ${r.status}${r.json?.error_code ? ` (error ${r.json.error_code})` : ""} ${msg}. Don't retry blindly — check get_active_orders first, then prepare_order again if nothing was placed.`);

@@ -40,8 +40,8 @@ function cachePut(slug, venue) {
 // Venue detail from the static page (cached 24h).
 export async function getVenue(slug) {
   const cached = cacheGet(slug);
-  // Entries cached before shareUrl existed lack the field — refetch those.
-  if (cached && "shareUrl" in cached) return cached;
+  // Entries cached before substitutionsEnabled existed lack the field — refetch those.
+  if (cached && "substitutionsEnabled" in cached) return cached;
   const r = await woltFetch(`${VENUE_STATIC_BASE}${slug}/static`, { auth: false });
   if (!r.ok) throw new Error(`venue fetch failed for "${slug}": HTTP ${r.status}`);
   const v = r.json?.venue || {};
@@ -58,6 +58,8 @@ export async function getVenue(slug) {
     productLine: v.product_line || null,
     deliveryMethods: v.delivery_methods || null,
     deliveryBasePrice: v.delivery_base_price ?? null,
+    // the web checkout sends substitution preferences only where this is on
+    substitutionsEnabled: !!v.substitutions_enabled,
     openingTimes: (v.opening_times_schedule || []).map((d) => ({ day: d.day, times: d.formatted_times })),
     shareUrl: v.share_url || null,
     website: v.website || null,

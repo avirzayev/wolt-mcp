@@ -49,6 +49,19 @@ const stub = async (input, init = {}) => {
   if (url.includes("/v2/delivery/info")) {
     return json({ results: [{ id: state.addressId, alias: "Home", location: { address: "Dizengoff 1", city: "Tel Aviv", user_coordinates: { type: "Point", coordinates: state.addressCoords } } }] });
   }
+  // The venue catalog's record of the basket's items: prices follow state, so
+  // a price change in the shop shows up here as it would live.
+  if (url.includes("/assortment/items")) {
+    const ids = JSON.parse(init.body).item_ids;
+    return json({
+      categories: [{ id: "f".repeat(24), item_ids: ids }],
+      items: state.items.filter((l) => ids.includes(l.id)).map((l) => ({
+        id: l.id, name: l.name, price: l.price, checksum: `ck-${l.id.slice(0, 4)}`, alcohol_permille: 0,
+        can_be_promoted: { basket: true, venue: true, credits: true }, options: [], restrictions: [], vat_percentage: 18, vat_percentage_decimal: "18.0"
+      })),
+      options: []
+    });
+  }
   if (url.includes("/pages/baskets")) {
     return json({ baskets: [{ id: "basket-1", currency: "ILS", venue: { id: VENUE_ID, country: "ISR", name: "Corner Shop" }, items: state.items }] });
   }

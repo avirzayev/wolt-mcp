@@ -1,0 +1,407 @@
+{
+ "_recorded": {
+  "request": "POST consumer-assortment/v1/venues/slug/meatbar-burger-ibn-gvirol/assortment/items {item_ids:[19305e3a2bdb00297182696a]}",
+  "venue": {
+   "id": "6466261649e7ea7fa00ff0e7",
+   "slug": "meatbar-burger-ibn-gvirol",
+   "product_line": "restaurant"
+  },
+  "date": "2026-12-16",
+  "redacted": "images, videos and description emptied"
+ },
+ "selected_language": "en",
+ "categories": [
+  {
+   "id": "a4bcb3bef1e18fac55d4052a",
+   "item_ids": [
+    "19305e3a2bdb00297182696a"
+   ]
+  }
+ ],
+ "items": [
+  {
+   "id": "19305e3a2bdb00297182696a",
+   "advertising_info": null,
+   "alcohol_permille": 0,
+   "allowed_delivery_methods": [
+    "eatin",
+    "takeaway",
+    "homedelivery"
+   ],
+   "available_times": [
+    {
+     "days": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "start_time": 0,
+     "end_time": 86400000
+    }
+   ],
+   "barcode_gtin": null,
+   "caffeine_info": null,
+   "can_be_promoted": {
+    "basket": true,
+    "venue": true,
+    "credits": true
+   },
+   "checksum": "ead68ce6a681884829534cf4636b1543",
+   "deposit": null,
+   "dietary_preferences": [],
+   "disabled_info": null,
+   "fulfillment_lead_time": null,
+   "has_extra_info": false,
+   "is_cutlery": false,
+   "is_no_contact_delivery_allowed": true,
+   "is_wolt_plus_only": false,
+   "lowest_price": null,
+   "lowest_price_v2": null,
+   "max_quantity_per_purchase": null,
+   "min_quantity_per_purchase": null,
+   "name": "Vegan and fries 🌱",
+   "options": [
+    {
+     "id": "b4015d11bac23dbf6018fd9d",
+     "option_id": "9729854d1b04431e8bcf7ded",
+     "name": "Pack of sauces",
+     "prerequisite_values": [],
+     "multi_choice_config": {
+      "total_range": {
+       "min": 1,
+       "max": 1
+      },
+      "max_single_selections": 1,
+      "free_selections": 0
+     }
+    },
+    {
+     "id": "b83d1326b78e65fde6b6849e",
+     "option_id": "197a1fa26ed80e4dbb998cf6",
+     "name": "Sauce in the dish? (Spicy with real mayonnaise)",
+     "prerequisite_values": [],
+     "multi_choice_config": {
+      "total_range": {
+       "min": 1,
+       "max": 1
+      },
+      "max_single_selections": 1,
+      "free_selections": 0
+     }
+    },
+    {
+     "id": "4320de562b6e0e0623efaa12",
+     "option_id": "86aa6a77ab36897cd1ec84b5",
+     "name": "Changes",
+     "prerequisite_values": [],
+     "multi_choice_config": {
+      "total_range": {
+       "min": 0,
+       "max": 4
+      },
+      "max_single_selections": 1,
+      "free_selections": 0
+     }
+    },
+    {
+     "id": "11042f81dea83d21ceea71dc",
+     "option_id": "092fccfc17903d7eeb5a6ed3",
+     "name": "Additional changes",
+     "prerequisite_values": [],
+     "multi_choice_config": {
+      "total_range": {
+       "min": 0,
+       "max": 3
+      },
+      "max_single_selections": 1,
+      "free_selections": 0
+     }
+    },
+    {
+     "id": "d613d51fcd70fb1fcfa4f4e2",
+     "option_id": "2d01f425ceda65d071a0f05c",
+     "name": "Sauces plus charge",
+     "prerequisite_values": [],
+     "multi_choice_config": {
+      "total_range": {
+       "min": 0,
+       "max": 20
+      },
+      "max_single_selections": 20,
+      "free_selections": 0
+     }
+    },
+    {
+     "id": "bc1411b32fff0f859cf3ea54",
+     "option_id": "4563498a39e8c63756a1878b",
+     "name": "Would you like a real gouda topping?",
+     "prerequisite_values": [],
+     "multi_choice_config": {
+      "total_range": {
+       "min": 0,
+       "max": 1
+      },
+      "max_single_selections": 1,
+      "free_selections": 0
+     }
+    }
+   ],
+   "original_price": null,
+   "original_net_price": null,
+   "item_price_discount_validity_period": null,
+   "price": 7200,
+   "net_price": null,
+   "product_hierarchy_level_id": "dcfb05b2-678c-4264-9053-2d7e0b3e8bf7",
+   "product_hierarchy_tags": [],
+   "purchasable_balance": null,
+   "restrictions": [],
+   "return_policy": null,
+   "sell_by_weight_config": null,
+   "should_display_purchasable_balance": false,
+   "tags": [],
+   "unit_info": null,
+   "unit_price": null,
+   "variant": null,
+   "vat_category_code": "ISR-1",
+   "vat_percentage": 18,
+   "vat_percentage_decimal": "18.0",
+   "external_compliance_link": null,
+   "consent_info": {
+    "ask_consent": false,
+    "blur_image": false
+   },
+   "description": "",
+   "images": []
+  }
+ ],
+ "options": [
+  {
+   "id": "092fccfc17903d7eeb5a6ed3",
+   "name": "Additional changes",
+   "type": "multi_choice",
+   "values": [
+    {
+     "id": "b36c26ec65790082161cc717",
+     "deposit": null,
+     "dietary_preferences": [],
+     "name": "Gluten free",
+     "price": 400,
+     "multi_choice_config": {
+      "total_range": {
+       "min": 0,
+       "max": 0
+      }
+     }
+    },
+    {
+     "id": "d74a8a7362a0ceb0610e9fec",
+     "deposit": null,
+     "dietary_preferences": [],
+     "name": "Chips without salt",
+     "price": 0,
+     "multi_choice_config": {
+      "total_range": {
+       "min": 0,
+       "max": 0
+      }
+     }
+    }
+   ],
+   "default_value": "b36c26ec65790082161cc717",
+   "has_extra_info": false
+  },
+  {
+   "id": "197a1fa26ed80e4dbb998cf6",
+   "name": "Sauce in the dish? (Spicy with real mayonnaise)",
+   "type": "choice",
+   "values": [
+    {
+     "id": "ecb1b63a29da536e40bdcc8a",
+     "deposit": null,
+     "dietary_preferences": [],
+     "name": "With sauce",
+     "price": 0,
+     "multi_choice_config": {
+      "total_range": {
+       "min": 0,
+       "max": 1
+      }
+     }
+    },
+    {
+     "id": "d40acd72b8437e966c4666cd",
+     "deposit": null,
+     "dietary_preferences": [],
+     "name": "Without sauce",
+     "price": 0,
+     "multi_choice_config": {
+      "total_range": {
+       "min": 0,
+       "max": 1
+      }
+     }
+    }
+   ],
+   "default_value": "ecb1b63a29da536e40bdcc8a",
+   "has_extra_info": false
+  },
+  {
+   "id": "2d01f425ceda65d071a0f05c",
+   "name": "Sauces plus charge",
+   "type": "multi_choice",
+   "values": [
+    {
+     "id": "e53bca5c0ed189bb41864ebe",
+     "deposit": null,
+     "dietary_preferences": [],
+     "name": "Spicy mayonnaise sauce",
+     "price": 200,
+     "multi_choice_config": {
+      "total_range": {
+       "min": 0,
+       "max": 0
+      }
+     }
+    },
+    {
+     "id": "7a5e0471559dbfc8b0f2c06e",
+     "deposit": null,
+     "dietary_preferences": [],
+     "name": "Spicy sauce Fire",
+     "price": 200,
+     "multi_choice_config": {
+      "total_range": {
+       "min": 0,
+       "max": 0
+      }
+     }
+    }
+   ],
+   "default_value": "e53bca5c0ed189bb41864ebe",
+   "has_extra_info": false
+  },
+  {
+   "id": "4563498a39e8c63756a1878b",
+   "name": "Would you like a real gouda topping?",
+   "type": "multi_choice",
+   "values": [
+    {
+     "id": "bfb9c295eb4a4a49346a1057",
+     "deposit": null,
+     "dietary_preferences": [],
+     "name": "Yes please",
+     "price": 600,
+     "multi_choice_config": {
+      "total_range": {
+       "min": 0,
+       "max": 0
+      }
+     }
+    }
+   ],
+   "default_value": "bfb9c295eb4a4a49346a1057",
+   "has_extra_info": false
+  },
+  {
+   "id": "86aa6a77ab36897cd1ec84b5",
+   "name": "Changes",
+   "type": "multi_choice",
+   "values": [
+    {
+     "id": "f7f0a788704746f8fa401e08",
+     "deposit": null,
+     "dietary_preferences": [],
+     "name": "No Onion",
+     "price": 0,
+     "multi_choice_config": {
+      "total_range": {
+       "min": 0,
+       "max": 1
+      }
+     }
+    },
+    {
+     "id": "6848873918fd1eea4cf950c6",
+     "deposit": null,
+     "dietary_preferences": [],
+     "name": "No Tomato",
+     "price": 0,
+     "multi_choice_config": {
+      "total_range": {
+       "min": 0,
+       "max": 1
+      }
+     }
+    },
+    {
+     "id": "c8934a6cec09022f272e0e38",
+     "deposit": null,
+     "dietary_preferences": [],
+     "name": "No Lettuce",
+     "price": 0,
+     "multi_choice_config": {
+      "total_range": {
+       "min": 0,
+       "max": 1
+      }
+     }
+    },
+    {
+     "id": "36b0ba5250b5b9d25195510b",
+     "deposit": null,
+     "dietary_preferences": [],
+     "name": "No Pickles",
+     "price": 0,
+     "multi_choice_config": {
+      "total_range": {
+       "min": 0,
+       "max": 1
+      }
+     }
+    }
+   ],
+   "default_value": "f7f0a788704746f8fa401e08",
+   "has_extra_info": false
+  },
+  {
+   "id": "9729854d1b04431e8bcf7ded",
+   "name": "Pack of sauces",
+   "type": "choice",
+   "values": [
+    {
+     "id": "67c330711f8245801689c006",
+     "deposit": null,
+     "dietary_preferences": [],
+     "name": "With a pack of sauces",
+     "price": 0,
+     "multi_choice_config": {
+      "total_range": {
+       "min": 0,
+       "max": 1
+      }
+     }
+    },
+    {
+     "id": "e773e769762c51c8da1e7f2b",
+     "deposit": null,
+     "dietary_preferences": [],
+     "name": "No pack of sauces",
+     "price": 0,
+     "multi_choice_config": {
+      "total_range": {
+       "min": 0,
+       "max": 1
+      }
+     }
+    }
+   ],
+   "default_value": "67c330711f8245801689c006",
+   "has_extra_info": false
+  }
+ ],
+ "variant_groups": []
+}
