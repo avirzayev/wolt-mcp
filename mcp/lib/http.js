@@ -58,7 +58,10 @@ function retryAfterMs(res) {
 // Returns { ok, status, json, text }. Throws only on missing-token (with the
 // user-facing setup guidance from auth.js) or network-level failure.
 // retry429Ms is injectable so tests don't sleep through real backoffs.
-export async function woltFetch(url, { method = "GET", body = null, lang = "en", auth = true, fetchImpl = null, retry429Ms = RETRY_429_MS } = {}) {
+// retry: false sends the request exactly once — no 401 refresh-and-resend, no
+// 429/5xx ladder. For requests that spend money: a resent purchase is a second
+// purchase, so a failure is reported instead of repeated.
+export async function woltFetch(url, { method = "GET", body = null, lang = "en", auth = true, fetchImpl = null, retry429Ms = RETRY_429_MS, retry = true } = {}) {
   const impl = fetchImpl || injectedFetch || fetch;
   const doFetch = async (token) => {
     await acquire();
@@ -73,6 +76,13 @@ export async function woltFetch(url, { method = "GET", body = null, lang = "en",
 
   let token = auth ? await getAccessToken() : null;
   let res = await doFetch(token);
+  if (!retry) {
+    if (res.status === 429) pausedUntil = Math.max(pausedUntil, Date.now() + (retry429Ms[0] ?? 1000));
+    const text = await res.text();
+    let json = null;
+    try { json = JSON.parse(text); } catch (e) {}
+    return { ok: res.ok, status: res.status, json, text };
+  }
 
   if (auth && res.status === 401) {
     token = await refreshAccessToken(); // throws with paste guidance if the chain is dead

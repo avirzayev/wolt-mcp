@@ -4,7 +4,10 @@
 // Design: the MCP *client's* model does the reasoning — read the recipe, pick
 // the product, choose the venue — so there's no hosted LLM and no API key here.
 // This server exposes the Wolt primitives: search, browse menus, read and write
-// baskets, preview checkout. Ordering and payment always happen on wolt.com.
+// baskets, preview checkout. Placing an order is a two-step handshake
+// (prepare_order -> user confirms -> place_order with a single-use token) that
+// only ever charges the payment method already saved on the account; see
+// lib/order.js.
 //
 // Auth: search needs none. Account and basket calls need a token — connect once
 // via login_via_chrome, login_start/login_finish (email) or set_wolt_token; it
@@ -34,6 +37,7 @@ import { checkoutPreview } from "./lib/checkout.js";
 import { cdpLogin } from "./lib/cdp-login.js";
 import { getVenue, getMenu, getItemOptions, getCategories, resolveItem, parseItemUrl, searchVenueItems, getCatalogLanguage, getMarketLanguage, getWeightConfigs } from "./lib/venue.js";
 import { getOrderHistory, getOrder, geocodeAddress } from "./lib/account.js";
+import { prepareOrder, placeOrder, getActiveOrders, getOrderStatus, OrderRefused } from "./lib/order.js";
 import { langOf, sameScript, isNonLatinLang } from "./lib/lang.js";
 import { planAtVenue, planResponse, translationPreflight, rankPlans, mapPool } from "./lib/plan.js";
 
@@ -169,7 +173,7 @@ export function createServer({ serverMode: headless = false } = {}) {
     ? "login_start with their Wolt email, then login_finish with the link from that email; set_wolt_token if they paste a token"
     : "login_via_chrome, or login_start/login_finish by email, or set_wolt_token on Firefox/Safari";
   const server = new McpServer({ name: "wolt-mcp", version: VERSION }, {
-    instructions: "When the user wants to BUY something (not just browse), call wolt_status FIRST — it live-verifies the Wolt login. If it reports loginNeeded, sort the login out with the user (" + loginHowTo + ") before searching and planning, so the work isn't lost to an expired session mid-checkout. Searching and browsing venues never need a login. For the delivery address: use_saved_address pulls the user's saved Wolt addresses and sets one as the search location (get_wolt_profile does NOT have addresses); a spoken address goes through resolve_address + set_location. Baskets are single-venue: source every item from one store. The fast path for a shopping list is wolt_status -> use_saved_address (if no location) -> ONE plan_cart call (it auto-picks the store and reports runner-up coverage) -> review the matches -> add_to_cart -> checkout_preview. wolt_status and the address tools report the market's catalogLanguage — translate the ingredient list into it BEFORE calling plan_cart (Greek in Greece, Japanese in Japan, Hebrew in Israel, Georgian in Georgia, and so on), and write each product in dictionary form (singular nominative, like a shelf label) since catalog search matches prefixes and inflected words find little or nothing; plan_cart refuses off-language lists with needsTranslation. Don't compare stores manually with repeated searches unless the user asks, and never write a lowCoverage plan without agreeing with the user first."
+    instructions: "When the user wants to BUY something (not just browse), call wolt_status FIRST — it live-verifies the Wolt login. If it reports loginNeeded, sort the login out with the user (" + loginHowTo + ") before searching and planning, so the work isn't lost to an expired session mid-checkout. Searching and browsing venues never need a login. For the delivery address: use_saved_address pulls the user's saved Wolt addresses and sets one as the search location (get_wolt_profile does NOT have addresses); a spoken address goes through resolve_address + set_location. Baskets are single-venue: source every item from one store. The fast path for a shopping list is wolt_status -> use_saved_address (if no location) -> ONE plan_cart call (it auto-picks the store and reports runner-up coverage) -> review the matches -> add_to_cart -> checkout_preview. To actually order: prepare_order, show the user the full quote, and call place_order with its confirmToken ONLY after the user explicitly confirms that exact quote — place_order spends real money. wolt_status and the address tools report the market's catalogLanguage — translate the ingredient list into it BEFORE calling plan_cart (Greek in Greece, Japanese in Japan, Hebrew in Israel, Georgian in Georgia, and so on), and write each product in dictionary form (singular nominative, like a shelf label) since catalog search matches prefixes and inflected words find little or nothing; plan_cart refuses off-language lists with needsTranslation. Don't compare stores manually with repeated searches unless the user asks, and never write a lowCoverage plan without agreeing with the user first."
   });
 
   // --- search_products: one ingredient -> candidate products (no auth) ---
@@ -359,7 +363,7 @@ export function createServer({ serverMode: headless = false } = {}) {
   // --- add_to_cart: write the basket (needs WOLT_BEARER_TOKEN) ---
   server.tool(
     "add_to_cart",
-    "Write items to the user's Wolt basket for one venue. All items must share the venue_id. Needs login (if wolt_status says loginNeeded, do that first). ALWAYS pass venue_slug: it lets each line's weighted flag be reconciled against how the catalog actually sells the item — items named '~900 g pack' are often COUNT items, truly weighted items only accept multiples of their gramsPerStep, and either mismatch is silently dropped by Wolt. Corrections made are reported as `adjustments`. The response also re-reads the basket and reports droppedLines for anything Wolt still discarded — treat those as NOT added. Returns a checkoutUrl — give it to the user, and call checkout_preview for the real total including fees. Nothing is ever ordered automatically; the user reviews and pays on wolt.com.",
+    "Write items to the user's Wolt basket for one venue. All items must share the venue_id. Needs login (if wolt_status says loginNeeded, do that first). ALWAYS pass venue_slug: it lets each line's weighted flag be reconciled against how the catalog actually sells the item — items named '~900 g pack' are often COUNT items, truly weighted items only accept multiples of their gramsPerStep, and either mismatch is silently dropped by Wolt. Corrections made are reported as `adjustments`. The response also re-reads the basket and reports droppedLines for anything Wolt still discarded — treat those as NOT added. Returns a checkoutUrl — give it to the user, and call checkout_preview for the real total including fees. Nothing is ordered here; the user checks out on wolt.com, or confirms a prepare_order quote for place_order.",
     {
       venue_id: z.string(),
       venue_slug: z.string().optional().describe("Venue slug — in search_products results it is venues[venueId].slug, not a field on the item"),
@@ -733,7 +737,7 @@ export function createServer({ serverMode: headless = false } = {}) {
   // --- get_payment_methods (read-only) ---
   server.tool(
     "get_payment_methods",
-    "The user's saved Wolt payment methods (needs a token). Read-only — payment always happens on wolt.com.",
+    "The user's saved Wolt payment methods (needs a token). Read-only — methods are added on wolt.com only; prepare_order/place_order charge the saved default.",
     async () => {
       try {
         const r = await woltFetch("https://restaurant-api.wolt.com/v3/user/me/payment_methods");
@@ -804,11 +808,58 @@ export function createServer({ serverMode: headless = false } = {}) {
           venueId: venue_id || null, venueSlug: venue_slug || null,
           lat, lon, tip, promoCode: promo_code || null
         });
-        const { raw, ...summary } = preview; // keep the tool result compact
+        const { raw, basket, ...summary } = preview; // keep the tool result compact
         return text(summary);
       } catch (e) {
         return errText(e.message);
       }
+    }
+  );
+
+  // --- prepare_order / place_order: pay with the saved method, two steps ---
+  server.tool(
+    "prepare_order",
+    "Quote the user's basket at one venue exactly as it would be bought: items and quantities, subtotal, delivery fee, service fee, tip, total, the saved delivery address, the payment method ALREADY SAVED on the Wolt account (label and last 4 digits only) and the ETA — plus a confirmToken for place_order. Places nothing and charges nothing. The delivery location must be one of the user's saved Wolt addresses (use_saved_address). Show the user the whole quote and ask them to confirm it before calling place_order.",
+    {
+      venue_id: z.string().optional().describe("Venue id (24 hex) of the basket to order; defaults to the user's only/first basket"),
+      venue_slug: z.string().optional().describe("venueSlug from search results — improves pricing accuracy"),
+      tip: z.number().int().min(0).default(0).describe("Courier tip in minor units"),
+      delivery_time: z.string().optional().describe("Scheduled delivery time, ISO 8601 (e.g. 2026-12-16T19:30:00+02:00); omit for as soon as possible")
+    },
+    async ({ venue_id, venue_slug, tip, delivery_time }) => {
+      try {
+        const { lat, lon } = await needLocation();
+        return text(await prepareOrder({ venueId: venue_id || null, venueSlug: venue_slug || null, lat, lon, tip, deliveryTime: delivery_time || null }));
+      } catch (e) { return errText(e.message); }
+    }
+  );
+
+  server.tool(
+    "place_order",
+    "SPENDS REAL MONEY: places the order quoted by prepare_order and charges the payment method saved on the user's Wolt account. Call it ONLY after the user has explicitly confirmed this exact quote (items, total, address, payment method) in this conversation — never on your own initiative, never to 'test', and never again after a failure without a new prepare_order and a new confirmation. Takes only the confirmToken from prepare_order: it works once, expires after 10 minutes, and is refused if the basket, total, address or payment method changed since the quote. Returns the order id and status.",
+    { confirm_token: z.string().describe("confirmToken returned by prepare_order for the quote the user confirmed") },
+    async ({ confirm_token }) => {
+      try { return text(await placeOrder(confirm_token)); } catch (e) {
+        return errText(e instanceof OrderRefused ? `Order refused, nothing was placed: ${e.message}` : e.message);
+      }
+    }
+  );
+
+  // --- get_active_orders / get_order_status: live order state ---
+  server.tool(
+    "get_active_orders",
+    "The user's orders still in progress (needs a token): order id, status, courier stage, venue and ETA for each.",
+    async () => {
+      try { return text(await getActiveOrders()); } catch (e) { return errText(e.message); }
+    }
+  );
+
+  server.tool(
+    "get_order_status",
+    "Live status of one order by id (from place_order, get_active_orders or get_order_history): status, courier stage, venue and ETA.",
+    { order_id: z.string().describe("Order (purchase) id") },
+    async ({ order_id }) => {
+      try { return text(await getOrderStatus(order_id)); } catch (e) { return errText(e.message); }
     }
   );
 

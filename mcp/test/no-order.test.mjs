@@ -1,7 +1,8 @@
-// No tool may place an order. Two checks:
+// No tool places an order unless place_order gets a valid confirm token (that
+// path is covered by place-order.test.mjs). Two checks:
 //
 //  1. Static: no URL in the server's source points at an order-placement or
-//     payment endpoint.
+//     payment endpoint — except the one purchase URL, and only in lib/order.js.
 //  2. Dynamic: every tool is called (both stdio and server mode) against a
 //     stubbed Wolt that answers 200 to everything, and every request that
 //     isn't a GET must hit a known non-ordering endpoint — basket writes,
@@ -37,6 +38,8 @@ const ORDER_PLACEMENT = [
 ];
 // The one read-only order path: GET order_history/purchase/{id} (get_order).
 const isOrderHistoryRead = (u) => /\/order-tracking-api\/v1\/order_history\//.test(u);
+// The one order-placing URL, behind place_order's confirm token.
+const PURCHASE_URL = "https://restaurant-api.wolt.com/v2/purchases";
 
 // --- 1. static scan of every URL literal in the server ---
 const sources = ["server.mjs", "server-http.mjs", ...readdirSync(join(MCP, "lib")).map((f) => join("lib", f))];
@@ -44,6 +47,7 @@ for (const f of sources) {
   const src = readFileSync(join(MCP, f), "utf8");
   for (const url of src.match(/https:\/\/[^\s"'`]+/g) || []) {
     if (isOrderHistoryRead(url)) continue;
+    if (f === join("lib", "order.js") && url === PURCHASE_URL) continue;
     for (const re of ORDER_PLACEMENT) assert(!re.test(url), `${f}: order-placement URL ${url}`);
   }
 }
@@ -105,6 +109,10 @@ const ARGS = {
   add_favorite: { venue_id: VENUE_ID },
   remove_favorite: { venue_id: VENUE_ID },
   checkout_preview: { venue_id: VENUE_ID, venue_slug: "some-store", tip: 0 },
+  prepare_order: { venue_id: VENUE_ID, venue_slug: "some-store", tip: 0 },
+  place_order: { confirm_token: "not-a-token-from-prepare-order" },
+  get_active_orders: {},
+  get_order_status: { order_id: "p1" },
   update_cart_item: { venue_id: VENUE_ID, item_id: "b".repeat(24), count: 3 },
   login_start: { email: "someone@example.com" },
   login_finish: { code_or_link: "https://wolt.com/en/me/magic_login?email=someone%40example.com&token=fake-magic-token-0123456789" },
