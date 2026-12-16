@@ -74,7 +74,7 @@ When your basket is ready, the AI gives you the wolt.com link — you review and
 | `checkout_preview` | yes | Total incl. fees/delivery — read-only, never orders |
 | `prepare_order` | yes | Exact quote (items, fees, total, saved address, saved payment method, ETA) + single-use confirm token — places nothing |
 | `place_order` | yes | **Spends real money.** Places the confirmed quote with your saved payment method; takes only the confirm token |
-| `get_active_orders` / `get_order_status` | yes | Status, courier stage, venue and ETA of your orders |
+| `get_active_orders` / `get_order_status` | yes | Purchase id, status, courier stage, venue, delivery method, paid total and ETA (or why there is none) of your orders |
 | `login_via_chrome` / `set_wolt_token` | — | Connect your account |
 | `get_wolt_profile` | yes | Your Wolt profile (saved addresses) |
 | `set_location` / `wolt_status` | no | Location default / connection status |

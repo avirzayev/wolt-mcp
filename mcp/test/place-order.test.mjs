@@ -245,28 +245,84 @@ for (const serverMode of [false, true]) {
   await c.close();
 }
 
-// --- order status ---
+// --- order status, against the shapes Wolt returns for a live order ---
+// order_details (both order_history/purchase/{id} and purchase_tracking) key
+// the id as order_id and have no purchase_id; total_price is the price before
+// discounts (27090 here) while payment_amount is what was paid (13494, the
+// ILS 134.94 get_order_history shows).
 reset();
 {
-  const order = { purchase_id: "p1", venue_name: "Corner Shop", status: "production", delivery_eta: { $date: Date.UTC(2026, 11, 16, 18, 0) }, is_active: true };
+  const PID = "6b226fde0d340dc4d80b7884";
+  const ETA = Date.UTC(2026, 11, 16, 18, 0);
+  const row = { purchase_id: PID, venue_name: "M32 Herzliya", status: "production", total_amount: "₪134.94", is_active: true, received_at: { $date: ETA - 3600e3 } };
+  const historyDetail = {
+    order_id: "internal-order-id", venue_name: "M32 Herzliya", status: "production", currency: "ILS",
+    delivery_method: "homedelivery", total_price: 27090, items_price: 26190, delivery_price: 900, subtotal: 27090
+  };
+  const live = {
+    drivers: [{ delivering_your_order: true, tracking_id: "t1", vehicle: "motorcycle", delivery_eta: { $date: ETA } }],
+    expires_in_seconds: 10,
+    order_details: { ...historyDetail, status: "fetched", delivery_eta: { $date: ETA - 60e3 }, payment_amount: 13494, payments: [{ amount: 13494, name: "Mastercard", payment_time: { $date: ETA - 3600e3 }, method: { type: "card" } }], client_pre_estimate: "30-40" }
+  };
+  let tracking = { status: 200, body: live };
+  const seen = [];
   setFetchImpl(async (input, init) => {
     const url = String(input);
-    if (url.includes("/order_history/purchase/")) return json(order);
-    if (url.includes("/order_history/")) return json({ orders: [order, { ...order, purchase_id: "old", is_active: false, status: "delivered" }] });
-    if (url.includes("/order-tracking/")) return json({ header: { title: "Preparing your order" } });
+    seen.push(url);
+    if (url.includes("/order_details/purchase_tracking/")) return json(tracking.body, tracking.status);
+    if (url.includes("/order_history/purchase/")) return json(historyDetail);
+    if (url.includes("/order_history/")) return json({ orders: [row, { ...row, purchase_id: "old", is_active: false, status: "delivered" }] });
     return stub(input, init);
   });
-  r = await call("get_order_status", { order_id: "p1" });
+
+  r = await call("get_order_status", { order_id: PID });
   assert(!r.isError, r.text);
-  assert.equal(r.json.status, "production");
-  assert.equal(r.json.courierStage, "being prepared");
-  assert.equal(r.json.venue, "Corner Shop");
-  assert.equal(r.json.eta, "2026-12-16T18:00:00.000Z");
-  assert.equal(r.json.tracking, "Preparing your order");
+  assert(seen.some((u) => u === `https://restaurant-api.wolt.com/v2/order_details/purchase_tracking/${PID}`), "reads Wolt's live purchase tracking");
+  assert.equal(r.json.orderId, PID, "the id is the purchase id get_order_history returns, not null or order_id");
+  assert.equal(r.json.status, "fetched");
+  assert.equal(r.json.courierStage, "picked up, courier on the way");
+  assert.equal(r.json.venue, "M32 Herzliya");
+  assert.equal(r.json.deliveryMethod, "delivery");
+  assert.equal(r.json.eta, new Date(ETA).toISOString(), "ETA from the courier");
+  assert.equal(r.json.etaNote, undefined);
+  assert.deepEqual(r.json.courier, { vehicle: "motorcycle", onTheWay: true, eta: new Date(ETA).toISOString() });
+  assert.equal(r.json.preEstimate, "30-40 min");
+  assert.equal(r.json.total, 13494, "total is the paid amount, not total_price");
+  assert.equal(r.json.totalFormatted, "134.94 ILS");
+  assert.equal(r.json.active, true);
+
   r = await call("get_active_orders", {});
   assert(!r.isError, r.text);
   assert.equal(r.json.count, 1);
-  assert.equal(r.json.orders[0].orderId, "p1");
+  assert.equal(r.json.orders[0].orderId, PID);
+  assert.equal(r.json.orders[0].total, 13494);
+
+  // Live tracking down: id, total (from the history row) and method still
+  // right, and the missing ETA comes with a reason instead of a bare null.
+  tracking = { status: 503, body: {} };
+  r = await call("get_order_status", { order_id: PID });
+  assert(!r.isError, r.text);
+  assert.equal(r.json.orderId, PID);
+  assert.equal(r.json.status, "production");
+  assert.equal(r.json.deliveryMethod, "delivery");
+  assert.equal(r.json.total, 13494, "falls back to the history row's paid total, never total_price");
+  assert.equal(r.json.totalFormatted, "134.94 ILS");
+  assert.equal(r.json.eta, null);
+  assert.match(r.json.etaNote, /live tracking didn't answer \(HTTP 503\)/);
+
+  // Takeaway the venue hasn't accepted yet: no ETA, and it says why.
+  tracking = { status: 200, body: { drivers: [], expires_in_seconds: 10, order_details: { ...historyDetail, delivery_method: "takeaway", status: "received", payment_amount: 13494 } } };
+  r = await call("get_order_status", { order_id: PID });
+  assert.equal(r.json.deliveryMethod, "takeaway");
+  assert.equal(r.json.courier, undefined);
+  assert.match(r.json.etaNote, /hasn't accepted/);
+
+  // Delivered: no ETA because it's finished.
+  tracking = { status: 200, body: { drivers: [], expires_in_seconds: 10, order_details: { ...historyDetail, status: "delivered", delivery_time: { $date: ETA }, payment_amount: 13494 } } };
+  r = await call("get_order_status", { order_id: PID });
+  assert.equal(r.json.deliveredAt, new Date(ETA).toISOString());
+  assert.match(r.json.etaNote, /finished order/);
+
   assert.equal(purchases().length, 2, "status tools never place anything");
 }
 
