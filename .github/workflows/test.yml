@@ -36,3 +36,23 @@ jobs:
       # deliberately rather than slipping through.
       - name: match quality benchmark
         run: node test/bench.mjs --check
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: build the server-mode image
+        run: docker build -t wolt-mcp:ci .
+      # The image must refuse to start without WOLT_MCP_TOKEN, and with one
+      # serve /health unauthenticated and /mcp only with the token.
+      - name: smoke-test the image
+        run: |
+          if docker run --rm wolt-mcp:ci; then echo "started without WOLT_MCP_TOKEN"; exit 1; fi
+          docker run -d --name woltapi -e WOLT_MCP_TOKEN=ci-token -p 8000:8000 wolt-mcp:ci
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8000/health && break; sleep 1; done
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8000/mcp)" = 401
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8000/mcp \
+            -H 'authorization: Bearer ci-token' -H 'content-type: application/json' \
+            -H 'accept: application/json, text/event-stream' \
+            -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}')" = 200
+          docker rm -f woltapi
