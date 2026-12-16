@@ -1,0 +1,31 @@
+{
+ "_recorded": {
+  "request": "POST consumer-assortment/v1/venues/slug/wolt-market-ramat-hasharon/assortment/items {item_ids:[65299594f2b9976330cf6b75]}",
+  "note": "the Brita pitcher from the failed first order: Wolt lists its categories but no longer returns the item",
+  "date": "2026-12-16"
+ },
+ "selected_language": "en",
+ "categories": [
+  {
+   "id": "33f82bf1a20c2ccb4c95aa00",
+   "item_ids": [
+    "65299594f2b9976330cf6b75"
+   ]
+  },
+  {
+   "id": "34de2de5a7dfdadcc27a058c",
+   "item_ids": [
+    "65299594f2b9976330cf6b75"
+   ]
+  },
+  {
+   "id": "1d4f80aae955859f7fc31697",
+   "item_ids": [
+    "65299594f2b9976330cf6b75"
+   ]
+  }
+ ],
+ "items": [],
+ "options": [],
+ "variant_groups": []
+}

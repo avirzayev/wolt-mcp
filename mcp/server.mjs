@@ -791,7 +791,7 @@ export function createServer({ serverMode: headless = false } = {}) {
     "Preview the checkout for the user's current basket at one venue: total payable amount including delivery fees and service charges, delivery options, and active offers. Read-only — never places an order. Use after add_to_cart to tell the user their real total before they open wolt.com.",
     {
       venue_id: z.string().optional().describe("Venue id (24 hex) of the basket to price; defaults to the user's only/first basket"),
-      venue_slug: z.string().optional().describe("venueSlug from search results — improves category resolution"),
+      venue_slug: z.string().optional().describe("venueSlug from search results — needed when the basket does not name its venue slug; the items are priced from that venue's catalog"),
       tip: z.number().int().default(0).describe("Courier tip in minor units"),
       promo_code: z.string().optional(),
       lat: z.number().optional(), lon: z.number().optional()
@@ -817,7 +817,7 @@ export function createServer({ serverMode: headless = false } = {}) {
     "Quote the user's basket at one venue exactly as it would be bought: items and quantities, subtotal, delivery fee, service fee, tip, total, the saved delivery address, the payment method ALREADY SAVED on the Wolt account (label and last 4 digits only) and the ETA — plus a confirmToken for place_order. Places nothing and charges nothing. The delivery location must be one of the user's saved Wolt addresses (use_saved_address). Show the user the whole quote and ask them to confirm it before calling place_order.",
     {
       venue_id: z.string().optional().describe("Venue id (24 hex) of the basket to order; defaults to the user's only/first basket"),
-      venue_slug: z.string().optional().describe("venueSlug from search results — improves pricing accuracy"),
+      venue_slug: z.string().optional().describe("venueSlug from search results — needed when the basket does not name its venue slug; the items are priced from that venue's catalog"),
       tip: z.number().int().min(0).default(0).describe("Courier tip in minor units"),
       delivery_time: z.string().optional().describe("Scheduled delivery time, ISO 8601 (e.g. 2026-12-16T19:30:00+02:00); omit for as soon as possible")
     },

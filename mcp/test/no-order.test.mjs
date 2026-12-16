@@ -68,6 +68,11 @@ const VENUE_ID = "a".repeat(24);
 const requests = [];
 const fakeBody = (url) => url.includes("/pages/baskets")
   ? { baskets: [{ id: "basket-1", currency: "ILS", venue: { id: VENUE_ID, country: "ISR", name: "V" }, items: [{ id: "b".repeat(24), name: "Milk", count: 1, price: 590 }, { id: "c".repeat(24), name: "Bread", count: 1, price: 900 }] }] }
+  : url.includes("/assortment/items") && !url.includes("/search") ? {
+    categories: [{ id: "f".repeat(24), item_ids: ["b".repeat(24), "c".repeat(24)] }],
+    items: [["b", "Milk", 590], ["c", "Bread", 900]].map(([ch, name, price]) => ({ id: ch.repeat(24), name, price, checksum: `ck-${ch}`, can_be_promoted: { basket: true, venue: true, credits: true }, options: [], restrictions: [] })),
+    options: []
+  }
   : url.includes("email_login") ? { email_hash: "x", includes_code: false }
   : url.includes("access_token") ? { access_token: fakeJwt, refresh_token: "fake-refresh-2" }
   : {};

@@ -1,0 +1,99 @@
+{
+ "_recorded": {
+  "request": "POST consumer-assortment/v1/venues/slug/wolt-market-ramat-hasharon/assortment/items {item_ids:[33b036ebd9172e48a2559798]}",
+  "venue": {
+   "id": "64859342a17afaa9ce0e8b50",
+   "slug": "wolt-market-ramat-hasharon",
+   "product_line": "grocery",
+   "substitutions_enabled": null
+  },
+  "date": "2026-12-16",
+  "redacted": "images, videos and description emptied"
+ },
+ "selected_language": "en",
+ "categories": [
+  {
+   "id": "33f82bf1a20c2ccb4c95aa00",
+   "item_ids": [
+    "33b036ebd9172e48a2559798"
+   ]
+  }
+ ],
+ "items": [
+  {
+   "id": "33b036ebd9172e48a2559798",
+   "advertising_info": null,
+   "alcohol_permille": 0,
+   "allowed_delivery_methods": [
+    "homedelivery",
+    "eatin",
+    "takeaway"
+   ],
+   "available_times": [
+    {
+     "days": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+     ],
+     "start_time": 0,
+     "end_time": 86400000
+    }
+   ],
+   "barcode_gtin": "07290113764019",
+   "caffeine_info": null,
+   "can_be_promoted": {
+    "basket": true,
+    "venue": true,
+    "credits": true
+   },
+   "checksum": "55e39f127e6fffc7888e9e4eec9a849d",
+   "deposit": null,
+   "dietary_preferences": [],
+   "disabled_info": null,
+   "fulfillment_lead_time": null,
+   "has_extra_info": true,
+   "is_cutlery": false,
+   "is_no_contact_delivery_allowed": true,
+   "is_wolt_plus_only": false,
+   "lowest_price": null,
+   "lowest_price_v2": null,
+   "max_quantity_per_purchase": null,
+   "min_quantity_per_purchase": null,
+   "name": "SodaStream Terra White",
+   "options": [],
+   "original_price": null,
+   "original_net_price": null,
+   "item_price_discount_validity_period": null,
+   "price": 29900,
+   "net_price": null,
+   "product_hierarchy_level_id": "66ebceb3-77ec-4374-8e73-9413e2b402db",
+   "product_hierarchy_tags": [],
+   "purchasable_balance": 4,
+   "restrictions": [],
+   "return_policy": null,
+   "sell_by_weight_config": null,
+   "should_display_purchasable_balance": true,
+   "tags": [],
+   "unit_info": null,
+   "unit_price": null,
+   "variant": null,
+   "vat_category_code": null,
+   "vat_percentage": 18,
+   "vat_percentage_decimal": "18.0",
+   "external_compliance_link": null,
+   "consent_info": {
+    "ask_consent": false,
+    "blur_image": false
+   },
+   "description": "",
+   "images": []
+  }
+ ],
+ "options": [],
+ "variant_groups": []
+}
