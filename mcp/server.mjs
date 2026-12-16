@@ -36,8 +36,8 @@ import { getLocation, setLocation, estimateLocation } from "./lib/config.js";
 import { checkoutPreview } from "./lib/checkout.js";
 import { cdpLogin } from "./lib/cdp-login.js";
 import { getVenue, getMenu, getItemOptions, getCategories, resolveItem, parseItemUrl, searchVenueItems, getCatalogLanguage, getMarketLanguage, getWeightConfigs } from "./lib/venue.js";
-import { getOrderHistory, getOrder, geocodeAddress } from "./lib/account.js";
-import { prepareOrder, placeOrder, getActiveOrders, getOrderStatus, OrderRefused } from "./lib/order.js";
+import { geocodeAddress } from "./lib/account.js";
+import { prepareOrder, placeOrder, getActiveOrders, getOrderStatus, getOrderHistorySummary, getOrderWithAmounts, OrderRefused } from "./lib/order.js";
 import { langOf, sameScript, isNonLatinLang } from "./lib/lang.js";
 import { planAtVenue, planResponse, translationPreflight, rankPlans, mapPool } from "./lib/plan.js";
 
@@ -157,6 +157,8 @@ if (isMain && process.argv[2] === "install") {
 
 const text = (obj) => ({ content: [{ type: "text", text: typeof obj === "string" ? obj : JSON.stringify(obj, null, 2) }] });
 const errText = (msg) => ({ content: [{ type: "text", text: msg }], isError: true });
+// The order tools' shared amounts wording, so the two are never confused.
+const AMOUNTS = "two amounts in minor units with formatted twins: total (the whole order; for a group order, everyone's items) and chargedToYou (what the user paid; for a group order, their share) — the same for a non-group order";
 
 // Version comes from package.json so a release bump can't leave the server
 // reporting a stale one (test/version.test.mjs keeps manifest.json in step).
@@ -582,26 +584,19 @@ export function createServer({ serverMode: headless = false } = {}) {
   // --- get_order_history / get_order: enables "reorder my usual" ---
   server.tool(
     "get_order_history",
-    "The user's past Wolt orders (needs a token): venue, date, total, status, purchase_id. Use get_order for line items — together these enable 'order my usual again'.",
+    `The user's past Wolt orders (needs a token): venue, date, status, purchase_id and ${AMOUNTS}. Use get_order for line items — together these enable 'order my usual again'.`,
     { limit: z.number().int().default(10), skip: z.number().int().default(0) },
     async ({ limit, skip }) => {
-      try {
-        const j = await getOrderHistory({ limit, skip });
-        const orders = (j.orders || []).map((o) => ({
-          purchaseId: o.purchase_id, venue: o.venue_name, receivedAt: o.received_at,
-          status: o.status, total: o.total_amount, active: o.is_active
-        }));
-        return text({ orders, nextPageToken: j.next_page_token ?? null });
-      } catch (e) { return errText(e.message); }
+      try { return text(await getOrderHistorySummary({ limit, skip })); } catch (e) { return errText(e.message); }
     }
   );
 
   server.tool(
     "get_order",
-    "Full detail for one past order by purchase_id (from get_order_history), including line items — feed them back into add_to_cart to reorder.",
+    `Full detail for one past order by purchase_id (from get_order_history), including line items — feed them back into add_to_cart to reorder. Also ${AMOUNTS}.`,
     { purchase_id: z.string() },
     async ({ purchase_id }) => {
-      try { return text(await getOrder(purchase_id)); } catch (e) { return errText(e.message); }
+      try { return text(await getOrderWithAmounts(purchase_id)); } catch (e) { return errText(e.message); }
     }
   );
 
@@ -848,7 +843,7 @@ export function createServer({ serverMode: headless = false } = {}) {
   // --- get_active_orders / get_order_status: live order state ---
   server.tool(
     "get_active_orders",
-    "The user's orders still in progress (needs a token): purchase id, status, courier stage, venue, delivery method, ETA (or etaNote saying why there is none) and the paid total for each.",
+    `The user's orders still in progress (needs a token): purchase id, status, courier stage, venue, delivery method, ETA (or etaNote saying why there is none) and ${AMOUNTS} for each.`,
     async () => {
       try { return text(await getActiveOrders()); } catch (e) { return errText(e.message); }
     }
@@ -856,7 +851,7 @@ export function createServer({ serverMode: headless = false } = {}) {
 
   server.tool(
     "get_order_status",
-    "Live status of one order by id (from place_order, get_active_orders or get_order_history): status, courier stage, venue, delivery method, ETA (or etaNote saying why there is none), courier and the paid total.",
+    `Live status of one order by id (from place_order, get_active_orders or get_order_history): status, courier stage, venue, delivery method, ETA (or etaNote saying why there is none), courier and ${AMOUNTS}.`,
     { order_id: z.string().describe("Order (purchase) id") },
     async ({ order_id }) => {
       try { return text(await getOrderStatus(order_id)); } catch (e) { return errText(e.message); }

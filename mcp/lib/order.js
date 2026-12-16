@@ -24,6 +24,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { woltFetch } from "./http.js";
 import { checkoutPreview } from "./checkout.js";
 import { getOrder, getOrderHistory } from "./account.js";
+import { mapPool } from "./plan.js";
 
 // The only order-placing URL in the server. test/no-order.test.mjs allows it
 // in this file and nowhere else.
@@ -345,32 +346,55 @@ function historyTotal(v) {
   return { amount, formatted: v.trim() };
 }
 
+const num = (v) => (typeof v === "number" ? v : null);
+
+function paidAmount(o) {
+  if (typeof o?.payment_amount === "number") return o.payment_amount;
+  const payments = Array.isArray(o?.payments) ? o.payments.filter((p) => typeof p?.amount === "number") : [];
+  return payments.length ? payments.reduce((s, p) => s + p.amount, 0) : null;
+}
+
+// An order's two amounts, kept apart because a group order has both:
+//   total         the whole order (total_price): for a group order, everyone's
+//                 items together.
+//   chargedToYou  what the user's own payment was (payment_amount or the
+//                 payments, else the order_history row's total_amount): for a
+//                 group order, the user's share.
+// For a non-group order the two are the same. A missing source gives null,
+// never the other amount.
+export function orderAmounts({ entry = null, detail = null, live = null } = {}) {
+  const d = detail?.results ?? detail ?? null;
+  const currency = live?.currency ?? d?.currency ?? entry?.currency ?? null;
+  const total = num(live?.total_price) ?? num(d?.total_price) ?? num(entry?.total_price);
+
+  let chargedToYou = paidAmount(live) ?? paidAmount(d), chargedFormatted = null;
+  if (chargedToYou == null) {
+    const h = historyTotal(entry?.total_amount);
+    if (h) ({ amount: chargedToYou, formatted: chargedFormatted } = h);
+  }
+  if (chargedToYou != null && currency) chargedFormatted = formatMinor(chargedToYou, currency);
+
+  return {
+    total,
+    totalFormatted: total != null && currency ? formatMinor(total, currency) : null,
+    chargedToYou,
+    chargedToYouFormatted: chargedFormatted,
+    currency
+  };
+}
+
 // One order's status from up to three Wolt sources, freshest first:
 //   tracking  purchase_tracking: { order_details, drivers } — the live order
 //   detail    order_history/purchase/{id} (get_order)
 //   entry     the order's row in order_history (get_order_history)
 // The id is always the purchase id the caller asked about: order_details keys
-// it as order_id and has no purchase_id. The total is the amount paid
-// (payment_amount, else the history row), never total_price, which is the
-// price before discounts and credits.
+// it as order_id and has no purchase_id. Amounts are orderAmounts'.
 export function summarizeOrder({ orderId = null, entry = null, detail = null, tracking = null, trackingError = null } = {}) {
   const live = tracking?.order_details ?? null;
   const d = detail?.results ?? detail ?? null;
   const pick = (k) => live?.[k] ?? d?.[k] ?? entry?.[k] ?? null;
   const status = pick("status");
-  const currency = pick("currency");
   const method = pick("delivery_method");
-
-  let total = null, formatted = null;
-  const payments = Array.isArray(live?.payments) ? live.payments.filter((p) => typeof p?.amount === "number") : [];
-  if (typeof live?.payment_amount === "number") total = live.payment_amount;
-  else if (payments.length) total = payments.reduce((s, p) => s + p.amount, 0);
-  else if (typeof d?.payment_amount === "number") total = d.payment_amount;
-  else {
-    const h = historyTotal(entry?.total_amount);
-    if (h) ({ amount: total, formatted } = h);
-  }
-  if (total != null && currency) formatted = formatMinor(total, currency);
 
   const drivers = Array.isArray(tracking?.drivers) ? tracking.drivers : [];
   const driver = drivers.find((x) => x?.delivering_your_order) ?? drivers[0] ?? null;
@@ -401,9 +425,7 @@ export function summarizeOrder({ orderId = null, entry = null, detail = null, tr
     ...(deliveredAt ? { deliveredAt } : {}),
     ...(pick("client_pre_estimate") ? { preEstimate: `${pick("client_pre_estimate")} min` } : {}),
     ...(driver ? { courier: { vehicle: driver.vehicle ?? null, onTheWay: !!driver.delivering_your_order, eta: isoOf(driver.delivery_eta) } } : {}),
-    total,
-    totalFormatted: formatted,
-    currency,
+    ...orderAmounts({ entry, detail: d, live }),
     active: typeof entry?.is_active === "boolean" ? entry.is_active : !FINISHED.includes(status)
   };
 }
@@ -432,6 +454,38 @@ export async function getOrderStatus(orderId, entry = null) {
   }
   if (!tracking && !detail && !entry) throw detailError ?? new Error(`order ${id} not found`);
   return summarizeOrder({ orderId: id, entry, detail, tracking, trackingError });
+}
+
+// order_history rows carry only the charged amount (total_amount), so each
+// row's total comes from its get_order detail unless the row already has it.
+export async function getOrderHistorySummary({ limit = 10, skip = 0 } = {}) {
+  const j = await getOrderHistory({ limit, skip });
+  const orders = await mapPool(j?.orders || [], 4, async (o) => {
+    let detail = null;
+    if (typeof o.total_price !== "number" && o.purchase_id) {
+      try { detail = await getOrder(o.purchase_id); } catch (e) { /* total stays null */ }
+    }
+    return {
+      purchaseId: o.purchase_id, venue: o.venue_name, receivedAt: o.received_at,
+      status: o.status, ...orderAmounts({ entry: o, detail }), active: o.is_active
+    };
+  });
+  return { orders, nextPageToken: j?.next_page_token ?? null };
+}
+
+// get_order's raw detail with the two labelled amounts on top. The detail may
+// lack a payment amount, so chargedToYou falls back to the order's history row.
+export async function getOrderWithAmounts(purchaseId) {
+  const detail = await getOrder(purchaseId);
+  let amounts = orderAmounts({ detail });
+  if (amounts.chargedToYou == null) {
+    try {
+      const entry = (await getOrderHistory({ limit: 20 }))?.orders?.find((o) => o.purchase_id === purchaseId) ?? null;
+      if (entry) amounts = orderAmounts({ entry, detail });
+    } catch (e) { /* the row is optional */ }
+  }
+  // Amounts first so they read first, and again last so the detail can't shadow them.
+  return { ...amounts, ...detail, ...amounts };
 }
 
 export async function getActiveOrders() {
