@@ -1,0 +1,17 @@
+# Server mode. No host port on purpose: put a reverse proxy (or the MCP client)
+# on the same Docker network and reach it at http://woltapi:8000/mcp.
+services:
+  woltapi:
+    build: .
+    image: wolt-mcp:latest
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      WOLT_STATE_DIR: /data
+    volumes:
+      - wolt-state:/data
+    expose:
+      - "8000"
+
+volumes:
+  wolt-state:

@@ -28,8 +28,19 @@ const EXPIRY_MARGIN_MS = 2 * 60 * 1000; // refresh when <2 min left
 // Shown (via a tool error) the first time an authed action is attempted with no
 // usable token. Written as an instruction to the client model so it relays a
 // warm, non-technical setup prompt to the user rather than dumping an error.
-export const NEEDS_TOKEN_MESSAGE = (hadExpired) =>
-  `SETUP NEEDED — relay this to the user warmly, don't show it as an error:\n\n` +
+// Server mode has no browser to open, so the setup prompt points at the email
+// login instead (see server-http.mjs).
+let headlessLogin = false;
+export function setHeadlessLogin(on) { headlessLogin = !!on; }
+
+export const NEEDS_TOKEN_MESSAGE = (hadExpired) => headlessLogin
+  ? `SETUP NEEDED — relay this to the user warmly, don't show it as an error:\n\n` +
+    `${hadExpired ? "Your Wolt sign-in expired and I can't refresh it." : "To use your Wolt cart, I need to connect to your Wolt account once."} ` +
+    `Tell me the email address of your Wolt account and I'll have Wolt send you its usual login email (login_start). ` +
+    `Then copy the "Log in" link from that email without opening it and give it to me (login_finish). ` +
+    `You only do this once; it renews itself afterwards.\n\n` +
+    `(Searching stores works without this — it's only needed for your cart and account.)`
+  : `SETUP NEEDED — relay this to the user warmly, don't show it as an error:\n\n` +
   `${hadExpired ? "Your Wolt sign-in expired and I can't refresh it." : "To use your Wolt cart, I need to connect to your Wolt account once."} ` +
   `The easy way (no technical steps): I'll run login_via_chrome — a browser window opens on wolt.com, ` +
   `you log in normally, and that's it. You only do this once; it renews itself afterwards. ` +
