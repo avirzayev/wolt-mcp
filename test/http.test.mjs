@@ -49,6 +49,12 @@ if (r.ok || r.json !== null || r.text !== "not json" || calls !== 1) fail("error
 r = await woltFetch("https://x.test/e", { retry429Ms: [0, 0], fetchImpl: stub([mkRes(503, "down")]) });
 if (r.ok || r.status !== 503 || calls !== 1) fail("5xx-without-header path");
 
+// retry: false sends exactly once, whatever comes back (purchases must never be resent)
+for (const status of [401, 429, 503]) {
+  r = await woltFetch("https://x.test/once", { retry: false, retry429Ms: [0, 0], fetchImpl: stub([mkRes(status, "x", { "retry-after": "0" }), mkRes(200, "{}")]) });
+  if (r.ok || r.status !== status || calls !== 1) fail(`retry-false ${status} path`);
+}
+
 // auth: false sends no Authorization header and never consults the token store
 let sawAuthHeader = "unset";
 r = await woltFetch("https://x.test/f", {

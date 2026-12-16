@@ -4,7 +4,7 @@ Exposes Wolt as MCP tools, so you can tell Claude Desktop, Claude Code, Cursor, 
 
 > "Search my local Wolt for the ingredients in this carbonara recipe and add them to my cart."
 
-Your client's own model does the reasoning — no hosted LLM, no API key here. Nothing is ever ordered: you review and check out on wolt.com.
+Your client's own model does the reasoning — no hosted LLM, no API key here. Nothing is ordered unless you confirm an exact quote: check out on wolt.com yourself, or confirm a `prepare_order` quote and `place_order` pays with your saved payment method (see the [safety flow](../README.md#ordering-and-the-safety-flow)).
 
 **Model requirements:** the client model carries all the judgment — translating your list into the store's catalog language, telling real products from lookalike junk matches, and reviewing the cart before writing it. Use a frontier-tier model (any current Sonnet/Opus-class model works well). Small "fast" models produced unreliable results in testing — including confidently reporting available products as unavailable — so reserve them for browsing, not cart building.
 
@@ -44,6 +44,8 @@ Searching stores needs no login — only basket writes do.
 
 **Cart** — `plan_cart` (recipe → single-store plan), `add_to_cart` (merge-safe, supports dish options), `get_baskets`, `update_cart_item`, `clear_basket`, `checkout_preview` (real total incl. fees; never orders).
 
+**Order** — `prepare_order` (exact quote + single-use confirm token; places nothing), `place_order` (**spends real money**: only the confirm token, only after you confirmed that quote, only your saved payment method), `get_active_orders`, `get_order_status`.
+
 **Account** — `get_wolt_profile`, `use_saved_address`, `get_order_history`, `get_order`, `get_payment_methods`, `get_favorites`, `add_favorite`, `remove_favorite`, `resolve_address`, `set_location`, `wolt_status`.
 
 ## Try it
@@ -55,7 +57,7 @@ Searching stores needs no login — only basket writes do.
 
 ## Notes
 
-- Unofficial: built on Wolt's private consumer APIs, which can change without notice. Payment is never automated.
+- Unofficial: built on Wolt's private consumer APIs, which can change without notice. Payment happens only through the confirm-token flow, never on the model's own initiative.
 - Everything talks to wolt.com only, with one exception: `resolve_address` sends the address text you ask it to look up (and nothing else) to OpenStreetMap's Nominatim geocoder.
 - **Automating access may violate Wolt's Terms of Service.** You run this against your own account, at your own risk, and Wolt could restrict or block that account.
 - Not affiliated with, endorsed by, or sponsored by Wolt. Wolt is a trademark of Wolt Enterprises Oy.

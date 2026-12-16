@@ -45,8 +45,10 @@ async function tryFetchJson(url, opts) {
 }
 
 // Preview checkout for the user's existing basket at one venue.
-// Returns { payableAmount, rows, deliveryConfigs, offers, warnings, raw }.
-export async function checkoutPreview({ venueId, venueSlug = null, lat, lon, country = null, tip = 0, promoCode = null }) {
+// Returns { payableAmount, rows, deliveryConfigs, offers, warnings, raw, basket }.
+// paymentMethods / deliveryInfoId / preorderTime price the basket the way it
+// would actually be bought (prepare_order); checkout_preview leaves them unset.
+export async function checkoutPreview({ venueId, venueSlug = null, lat, lon, country = null, tip = 0, promoCode = null, paymentMethods = [], deliveryInfoId = null, preorderTime = null }) {
   const warnings = [];
   const pageRes = await woltFetch(`${BASKETS_PAGE_URL}?lat=${lat}&lon=${lon}`);
   if (!pageRes.ok) throw new Error(`baskets fetch failed: HTTP ${pageRes.status}`);
@@ -131,9 +133,13 @@ export async function checkoutPreview({ venueId, venueSlug = null, lat, lon, cou
       use_credits_and_tokens: false,
       use_loyalty_points_amount: 0,
       use_promo_surcharge_ids: [],
-      payment_methods: [],
+      payment_methods: paymentMethods,
       is_priority_delivery: false,
-      delivery: { delivery_coordinates: { latitude: lat, longitude: lon } }
+      delivery: { delivery_coordinates: { latitude: lat, longitude: lon }, ...(deliveryInfoId ? { delivery_info_id: deliveryInfoId } : {}) },
+      ...(preorderTime != null ? {
+        preorder_time: preorderTime,
+        delivery_config: { method: "homedelivery", schedule: "time", time_slot: null }
+      } : {})
     }
   };
 
@@ -156,6 +162,7 @@ export async function checkoutPreview({ venueId, venueSlug = null, lat, lon, cou
     offers: j.offers ?? null,
     tipConfig: j.tip_config ?? null,
     warnings,
-    raw: j
+    raw: j,
+    basket: { id: basket.id ?? null, venueId: resolvedVenueId, venueName: venue.name ?? null, country: venueCountry, items: menuItems.map((m, i) => ({ ...m, name: basket.items[i].name ?? null, weighted_item_info: basket.items[i].weighted_item_info ?? null })) }
   };
 }
