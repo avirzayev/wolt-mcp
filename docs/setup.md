@@ -63,7 +63,7 @@ When your basket is ready, the AI gives you the wolt.com link — you review and
 | `get_dish_options` | no | Sizes/toppings/sides for a dish, with required flags |
 | `resolve_address` | no | Geocode a free-form address (OpenStreetMap) |
 | `use_saved_address` | yes | Pull your saved Wolt address and use it for searches |
-| `get_order_history` / `get_order` | yes | Past orders — enables "reorder my usual" |
+| `get_order_history` / `get_order` | yes | Past orders with `total` (the whole order) and `chargedToYou` (what you paid; differs for a group order) — enables "reorder my usual" |
 | `get_favorites` / `add_favorite` / `remove_favorite` | yes | Manage favorite venues |
 | `get_payment_methods` | yes | List saved payment methods (read-only) |
 | `plan_cart` | no | One-shot: search a list, pick best single store, return a plan |
@@ -74,7 +74,7 @@ When your basket is ready, the AI gives you the wolt.com link — you review and
 | `checkout_preview` | yes | Total incl. fees/delivery — read-only, never orders |
 | `prepare_order` | yes | Exact quote (items, fees, total, saved address, saved payment method, ETA) + single-use confirm token — places nothing |
 | `place_order` | yes | **Spends real money.** Places the confirmed quote with your saved payment method; takes only the confirm token |
-| `get_active_orders` / `get_order_status` | yes | Purchase id, status, courier stage, venue, delivery method, paid total and ETA (or why there is none) of your orders |
+| `get_active_orders` / `get_order_status` | yes | Purchase id, status, courier stage, venue, delivery method, `total` and `chargedToYou` and ETA (or why there is none) of your orders |
 | `login_via_chrome` / `set_wolt_token` | — | Connect your account |
 | `get_wolt_profile` | yes | Your Wolt profile (saved addresses) |
 | `set_location` / `wolt_status` | no | Location default / connection status |

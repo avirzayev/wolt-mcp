@@ -247,17 +247,26 @@ for (const serverMode of [false, true]) {
 
 // --- order status, against the shapes Wolt returns for a live order ---
 // order_details (both order_history/purchase/{id} and purchase_tracking) key
-// the id as order_id and have no purchase_id; total_price is the price before
-// discounts (27090 here) while payment_amount is what was paid (13494, the
-// ILS 134.94 get_order_history shows).
+// the id as order_id and have no purchase_id. PID is a group order ("Avi and
+// friends", host paying, split_payment false): total_price is the whole
+// order (27090) while payment_amount is what the user was charged (13494, the
+// ILS 134.94 the order_history row shows). REG is a regular order, where the
+// two are the same.
 reset();
 {
   const PID = "6b226fde0d340dc4d80b7884";
   const ETA = Date.UTC(2026, 11, 16, 18, 0);
+  const REG = "7c337a0e1e451ed5e91c8995";
   const row = { purchase_id: PID, venue_name: "M32 Herzliya", status: "production", total_amount: "₪134.94", is_active: true, received_at: { $date: ETA - 3600e3 } };
+  const regRow = { purchase_id: REG, venue_name: "Corner Shop", status: "delivered", total_amount: "₪45.00", is_active: false, received_at: { $date: ETA - 86400e3 } };
   const historyDetail = {
     order_id: "internal-order-id", venue_name: "M32 Herzliya", status: "production", currency: "ILS",
-    delivery_method: "homedelivery", total_price: 27090, items_price: 26190, delivery_price: 900, subtotal: 27090
+    delivery_method: "homedelivery", total_price: 27090, items_price: 26190, delivery_price: 900, subtotal: 27090,
+    group: { name: "Avi and friends", split_payment: false }, items: [{ name: "Burger", count: 3 }]
+  };
+  const regDetail = {
+    order_id: "internal-reg-id", venue_name: "Corner Shop", status: "delivered", currency: "ILS",
+    delivery_method: "homedelivery", total_price: 4500, payment_amount: 4500, items_price: 3600, delivery_price: 900, items: [{ name: "Milk", count: 2 }]
   };
   const live = {
     drivers: [{ delivering_your_order: true, tracking_id: "t1", vehicle: "motorcycle", delivery_eta: { $date: ETA } }],
@@ -270,8 +279,9 @@ reset();
     const url = String(input);
     seen.push(url);
     if (url.includes("/order_details/purchase_tracking/")) return json(tracking.body, tracking.status);
+    if (url.includes(`/order_history/purchase/${REG}`)) return json(regDetail);
     if (url.includes("/order_history/purchase/")) return json(historyDetail);
-    if (url.includes("/order_history/")) return json({ orders: [row, { ...row, purchase_id: "old", is_active: false, status: "delivered" }] });
+    if (url.includes("/order_history/")) return json({ orders: [row, regRow] });
     return stub(input, init);
   });
 
@@ -287,15 +297,46 @@ reset();
   assert.equal(r.json.etaNote, undefined);
   assert.deepEqual(r.json.courier, { vehicle: "motorcycle", onTheWay: true, eta: new Date(ETA).toISOString() });
   assert.equal(r.json.preEstimate, "30-40 min");
-  assert.equal(r.json.total, 13494, "total is the paid amount, not total_price");
-  assert.equal(r.json.totalFormatted, "134.94 ILS");
+  assert.equal(r.json.total, 27090, "total is the whole group order (total_price)");
+  assert.equal(r.json.totalFormatted, "270.90 ILS");
+  assert.equal(r.json.chargedToYou, 13494, "chargedToYou is what the user paid (payment_amount)");
+  assert.equal(r.json.chargedToYouFormatted, "134.94 ILS");
   assert.equal(r.json.active, true);
 
   r = await call("get_active_orders", {});
   assert(!r.isError, r.text);
   assert.equal(r.json.count, 1);
   assert.equal(r.json.orders[0].orderId, PID);
-  assert.equal(r.json.orders[0].total, 13494);
+  assert.equal(r.json.orders[0].total, 27090);
+  assert.equal(r.json.orders[0].chargedToYou, 13494);
+
+  // get_order_history: both amounts per row; the row only has the charged
+  // amount, so the total comes from the order's detail.
+  r = await call("get_order_history", { limit: 10 });
+  assert(!r.isError, r.text);
+  const [group, regular] = r.json.orders;
+  assert.equal(group.purchaseId, PID);
+  assert.equal(group.total, 27090, "group order: total is the whole order");
+  assert.equal(group.totalFormatted, "270.90 ILS");
+  assert.equal(group.chargedToYou, 13494, "group order: chargedToYou is the history row's charged amount");
+  assert.equal(group.chargedToYouFormatted, "134.94 ILS");
+  assert.equal(regular.purchaseId, REG);
+  assert.equal(regular.total, 4500);
+  assert.equal(regular.chargedToYou, 4500, "regular order: total and chargedToYou are the same");
+  assert.equal(regular.totalFormatted, "45.00 ILS");
+  assert.equal(regular.chargedToYouFormatted, "45.00 ILS");
+
+  // get_order: the raw detail (line items for reordering) plus both amounts.
+  r = await call("get_order", { purchase_id: PID });
+  assert(!r.isError, r.text);
+  assert.equal(r.json.total, 27090);
+  assert.equal(r.json.chargedToYou, 13494, "detail has no payment_amount, so the history row's charged amount");
+  assert.equal(r.json.chargedToYouFormatted, "134.94 ILS");
+  assert.deepEqual(r.json.items, historyDetail.items, "line items still there for reordering");
+  r = await call("get_order", { purchase_id: REG });
+  assert(!r.isError, r.text);
+  assert.equal(r.json.total, 4500);
+  assert.equal(r.json.chargedToYou, 4500);
 
   // Live tracking down: id, total (from the history row) and method still
   // right, and the missing ETA comes with a reason instead of a bare null.
@@ -305,8 +346,9 @@ reset();
   assert.equal(r.json.orderId, PID);
   assert.equal(r.json.status, "production");
   assert.equal(r.json.deliveryMethod, "delivery");
-  assert.equal(r.json.total, 13494, "falls back to the history row's paid total, never total_price");
-  assert.equal(r.json.totalFormatted, "134.94 ILS");
+  assert.equal(r.json.total, 27090, "total from get_order's detail");
+  assert.equal(r.json.chargedToYou, 13494, "chargedToYou falls back to the history row, never total_price");
+  assert.equal(r.json.chargedToYouFormatted, "134.94 ILS");
   assert.equal(r.json.eta, null);
   assert.match(r.json.etaNote, /live tracking didn't answer \(HTTP 503\)/);
 
