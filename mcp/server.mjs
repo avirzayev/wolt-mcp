@@ -848,7 +848,7 @@ export function createServer({ serverMode: headless = false } = {}) {
   // --- get_active_orders / get_order_status: live order state ---
   server.tool(
     "get_active_orders",
-    "The user's orders still in progress (needs a token): order id, status, courier stage, venue and ETA for each.",
+    "The user's orders still in progress (needs a token): purchase id, status, courier stage, venue, delivery method, ETA (or etaNote saying why there is none) and the paid total for each.",
     async () => {
       try { return text(await getActiveOrders()); } catch (e) { return errText(e.message); }
     }
@@ -856,7 +856,7 @@ export function createServer({ serverMode: headless = false } = {}) {
 
   server.tool(
     "get_order_status",
-    "Live status of one order by id (from place_order, get_active_orders or get_order_history): status, courier stage, venue and ETA.",
+    "Live status of one order by id (from place_order, get_active_orders or get_order_history): status, courier stage, venue, delivery method, ETA (or etaNote saying why there is none), courier and the paid total.",
     { order_id: z.string().describe("Order (purchase) id") },
     async ({ order_id }) => {
       try { return text(await getOrderStatus(order_id)); } catch (e) { return errText(e.message); }

@@ -53,7 +53,7 @@ Login links, codes and tokens are never logged.
    - the quote still matches: the token is bound to a SHA-256 hash of everything in step 1. `place_order` rebuilds the quote from Wolt, and if the basket, any price, the total, the address, the payment method, the tip or the delivery time changed, nothing is sent and it tells you what changed.
 
    Only then does it send **one** purchase request, without retries. It carries Wolt's per-attempt idempotency nonce, names the saved payment method by its id, and returns the order id and status. If Wolt asks for extra authorization (3-D Secure), you finish that in the Wolt app.
-4. **`get_active_orders`** and **`get_order_status(order_id)`** report status, courier stage, venue and ETA.
+4. **`get_active_orders`** and **`get_order_status(order_id)`** report the purchase id (the same one `get_order_history` shows), status, courier stage, venue, delivery method (delivery/takeaway), the paid total and the ETA from Wolt's live tracking. When Wolt has no ETA (not accepted yet, scheduled, finished, or tracking unreachable), `etaNote` says which.
 
 Hard limits: no tool adds, types or stores a card, and no tool takes card details. Orders go only to one of your **saved** Wolt addresses (the one your location is set to with `use_saved_address`) and are charged only to your **default saved** payment method. You add or change cards on wolt.com yourself.
 

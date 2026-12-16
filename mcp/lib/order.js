@@ -17,7 +17,9 @@
 //   POST restaurant-api.wolt.com/v2/purchases               place the order
 //   GET  restaurant-api.wolt.com/v3/user/me/payment_methods saved methods
 //   GET  restaurant-api.wolt.com/v2/delivery/info           saved addresses
-//   GET  consumer-api.wolt.com/order-xp/v1/pages/order-tracking/{purchaseId}
+//   GET  restaurant-api.wolt.com/v2/order_details/purchase_tracking/{purchaseId}
+//        live order: status, delivery_eta, drivers, payment_amount (what the
+//        web client's order-tracking page polls)
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { woltFetch } from "./http.js";
 import { checkoutPreview } from "./checkout.js";
@@ -28,7 +30,7 @@ import { getOrder, getOrderHistory } from "./account.js";
 const PURCHASE_URL = "https://restaurant-api.wolt.com/v2/purchases";
 const PAYMENT_METHODS_URL = "https://restaurant-api.wolt.com/v3/user/me/payment_methods";
 const DELIVERY_INFO_URL = "https://restaurant-api.wolt.com/v2/delivery/info";
-const ORDER_TRACKING_URL = "https://consumer-api.wolt.com/order-xp/v1/pages/order-tracking/";
+const PURCHASE_TRACKING_URL = "https://restaurant-api.wolt.com/v2/order_details/purchase_tracking/";
 
 export const TOKEN_TTL_MS = 10 * 60 * 1000;
 // How far the saved location may sit from a saved address and still count as it.
@@ -306,6 +308,7 @@ const STAGES = {
   "preorder-received": "scheduled, waiting for the venue to confirm",
   "preorder-confirmed": "scheduled and confirmed by the venue",
   acknowledged: "accepted by the venue",
+  estimated: "accepted by the venue, delivery time estimated",
   production: "being prepared",
   ready: "ready, waiting for the courier",
   fetched: "picked up, courier on the way",
@@ -326,34 +329,109 @@ const isoOf = (v) => {
   return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
 };
 
-function firstString(...vals) { return vals.find((v) => typeof v === "string" && v.trim()) ?? null; }
+const FINISHED = ["delivered", "rejected", "refunded", "deferred_payment_failed", "process_payment_failed", "payment_method_not_valid_error", "invalid"];
+const NOT_ACCEPTED = ["received", "preorder-received", "pending_transaction", "pending_revenue_transaction"];
+const DELIVERY_METHODS = { homedelivery: "delivery", takeaway: "takeaway", eatin: "eat-in" };
 
-export function summarizeOrder(detail, tracking = null) {
-  const o = detail?.results ?? detail ?? {};
-  const status = o.status ?? null;
+const idOf = (v) => (v?.$oid ?? (typeof v === "string" && v.trim() ? v : null));
+
+// order_history rows carry total_amount either as minor units or as a display
+// string ("₪134.94"); either way it's what the user paid.
+function historyTotal(v) {
+  if (typeof v === "number") return { amount: v, formatted: null };
+  if (typeof v !== "string" || !v.trim()) return null;
+  const m = v.replace(/\s/g, "").match(/(\d+(?:[.,]\d{3})*)(?:[.,](\d{1,2}))?(?!\d)/);
+  const amount = m ? Number(m[1].replace(/[.,]/g, "")) * 100 + Number((m[2] || "0").padEnd(2, "0")) : null;
+  return { amount, formatted: v.trim() };
+}
+
+// One order's status from up to three Wolt sources, freshest first:
+//   tracking  purchase_tracking: { order_details, drivers } — the live order
+//   detail    order_history/purchase/{id} (get_order)
+//   entry     the order's row in order_history (get_order_history)
+// The id is always the purchase id the caller asked about: order_details keys
+// it as order_id and has no purchase_id. The total is the amount paid
+// (payment_amount, else the history row), never total_price, which is the
+// price before discounts and credits.
+export function summarizeOrder({ orderId = null, entry = null, detail = null, tracking = null, trackingError = null } = {}) {
+  const live = tracking?.order_details ?? null;
+  const d = detail?.results ?? detail ?? null;
+  const pick = (k) => live?.[k] ?? d?.[k] ?? entry?.[k] ?? null;
+  const status = pick("status");
+  const currency = pick("currency");
+  const method = pick("delivery_method");
+
+  let total = null, formatted = null;
+  const payments = Array.isArray(live?.payments) ? live.payments.filter((p) => typeof p?.amount === "number") : [];
+  if (typeof live?.payment_amount === "number") total = live.payment_amount;
+  else if (payments.length) total = payments.reduce((s, p) => s + p.amount, 0);
+  else if (typeof d?.payment_amount === "number") total = d.payment_amount;
+  else {
+    const h = historyTotal(entry?.total_amount);
+    if (h) ({ amount: total, formatted } = h);
+  }
+  if (total != null && currency) formatted = formatMinor(total, currency);
+
+  const drivers = Array.isArray(tracking?.drivers) ? tracking.drivers : [];
+  const driver = drivers.find((x) => x?.delivering_your_order) ?? drivers[0] ?? null;
+  const eta = isoOf(driver?.delivery_eta) ?? isoOf(pick("delivery_eta"));
+  const etaMin = isoOf(pick("delivery_eta_min")), etaMax = isoOf(pick("delivery_eta_max"));
+  const scheduledFor = isoOf(pick("preorder_time"));
+  const deliveredAt = status === "delivered" ? isoOf(pick("delivery_time")) : null;
+
+  let etaNote = null;
+  if (!eta) {
+    if (FINISHED.includes(status)) etaNote = `The order is ${STAGES[status] ?? status}; Wolt gives no ETA for a finished order.`;
+    else if (scheduledFor) etaNote = "Scheduled order: Wolt shows the scheduled time (scheduledFor) instead of an ETA.";
+    else if (trackingError) etaNote = `Wolt's live tracking didn't answer (${trackingError}), and only it carries the ETA. Try get_order_status again shortly.`;
+    else if (NOT_ACCEPTED.includes(status)) etaNote = "The venue hasn't accepted the order yet; Wolt sets the ETA once it does.";
+    else etaNote = "Wolt's live tracking has no ETA for this order yet.";
+  }
+
   return {
-    orderId: o.purchase_id ?? o.id?.$oid ?? o.id ?? null,
+    orderId: idOf(orderId) ?? idOf(entry?.purchase_id) ?? idOf(live?.order_id) ?? idOf(d?.order_id) ?? idOf(d?.purchase_id),
     status,
     courierStage: STAGES[status] ?? status,
-    venue: o.venue_name ?? o.venue?.name ?? null,
-    eta: isoOf(o.delivery_eta) ?? isoOf(o.delivery_eta_max) ?? null,
-    ...(o.client_pre_estimate ? { preEstimate: `${o.client_pre_estimate} min` } : {}),
-    total: o.total_amount ?? o.total_price ?? null,
-    active: o.is_active ?? !["delivered", "rejected", "refunded"].includes(status),
-    ...(tracking ? { tracking: firstString(tracking.header?.title, tracking.title, tracking.status?.title, tracking.status_text) } : {})
+    venue: pick("venue_name"),
+    deliveryMethod: DELIVERY_METHODS[method] ?? method,
+    eta,
+    ...(eta ? {} : { etaNote }),
+    ...(etaMin && etaMax ? { etaRange: { from: etaMin, to: etaMax } } : {}),
+    ...(scheduledFor ? { scheduledFor } : {}),
+    ...(deliveredAt ? { deliveredAt } : {}),
+    ...(pick("client_pre_estimate") ? { preEstimate: `${pick("client_pre_estimate")} min` } : {}),
+    ...(driver ? { courier: { vehicle: driver.vehicle ?? null, onTheWay: !!driver.delivering_your_order, eta: isoOf(driver.delivery_eta) } } : {}),
+    total,
+    totalFormatted: formatted,
+    currency,
+    active: typeof entry?.is_active === "boolean" ? entry.is_active : !FINISHED.includes(status)
   };
 }
 
-// get_order (order history detail) plus the live tracking page, which is
-// best-effort: the status above stands without it.
-export async function getOrderStatus(orderId) {
-  const detail = await getOrder(orderId);
-  let tracking = null;
+async function fetchTracking(orderId) {
   try {
-    const r = await woltFetch(`${ORDER_TRACKING_URL}${encodeURIComponent(orderId)}`);
-    if (r.ok) tracking = r.json;
-  } catch (e) { /* tracking is optional */ }
-  return summarizeOrder(detail, tracking);
+    const r = await woltFetch(`${PURCHASE_TRACKING_URL}${encodeURIComponent(orderId)}`);
+    if (r.ok && r.json?.order_details) return { tracking: r.json };
+    return { trackingError: r.ok ? "no order_details in the response" : `HTTP ${r.status}` };
+  } catch (e) {
+    return { trackingError: e.message };
+  }
+}
+
+// Live tracking plus get_order's detail and the order's get_order_history row
+// (the caller passes the row when it already has it). Any one of them is
+// enough; it fails only when Wolt knows nothing about the order.
+export async function getOrderStatus(orderId, entry = null) {
+  const id = String(orderId ?? "").trim();
+  if (!id) throw new Error("order_id is required (the purchaseId from get_order_history or get_active_orders)");
+  const { tracking = null, trackingError = null } = await fetchTracking(id);
+  let detail = null, detailError = null;
+  try { detail = await getOrder(id); } catch (e) { detailError = e; }
+  if (!entry) {
+    try { entry = (await getOrderHistory({ limit: 20 }))?.orders?.find((o) => o.purchase_id === id) ?? null; } catch (e) { /* the row is optional */ }
+  }
+  if (!tracking && !detail && !entry) throw detailError ?? new Error(`order ${id} not found`);
+  return summarizeOrder({ orderId: id, entry, detail, tracking, trackingError });
 }
 
 export async function getActiveOrders() {
@@ -361,7 +439,7 @@ export async function getActiveOrders() {
   const active = (j?.orders || []).filter((o) => o.is_active);
   const orders = [];
   for (const o of active) {
-    try { orders.push(await getOrderStatus(o.purchase_id)); } catch (e) { orders.push(summarizeOrder(o)); }
+    try { orders.push(await getOrderStatus(o.purchase_id, o)); } catch (e) { orders.push(summarizeOrder({ orderId: o.purchase_id, entry: o })); }
   }
   return { count: orders.length, orders };
 }
