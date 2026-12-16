@@ -18,8 +18,8 @@
 //   GET  restaurant-api.wolt.com/v3/user/me/payment_methods saved methods
 //   GET  restaurant-api.wolt.com/v2/delivery/info           saved addresses
 //   GET  restaurant-api.wolt.com/v2/order_details/purchase_tracking/{purchaseId}
-//        live order: status, delivery_eta, drivers, payment_amount (what the
-//        web client's order-tracking page polls)
+//        live order: status, delivery_eta, drivers (what the web client's
+//        order-tracking page polls; its payment_amount is the whole group's)
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { woltFetch } from "./http.js";
 import { checkoutPreview } from "./checkout.js";
@@ -357,17 +357,20 @@ function paidAmount(o) {
 // An order's two amounts, kept apart because a group order has both:
 //   total         the whole order (total_price): for a group order, everyone's
 //                 items together.
-//   chargedToYou  what the user's own payment was (payment_amount or the
-//                 payments, else the order_history row's total_amount): for a
-//                 group order, the user's share.
+//   chargedToYou  what the user's own payment was (get_order's payment_amount
+//                 or payments, else the order_history row's total_amount): for
+//                 a group order, the user's share.
 // For a non-group order the two are the same. A missing source gives null,
-// never the other amount.
+// never the other amount. Live tracking's payment_amount/payments are the
+// whole group's payment, not the user's, so they never feed chargedToYou:
+// get_order_status, get_order and get_order_history read it from the same
+// sources and agree.
 export function orderAmounts({ entry = null, detail = null, live = null } = {}) {
   const d = detail?.results ?? detail ?? null;
   const currency = live?.currency ?? d?.currency ?? entry?.currency ?? null;
   const total = num(live?.total_price) ?? num(d?.total_price) ?? num(entry?.total_price);
 
-  let chargedToYou = paidAmount(live) ?? paidAmount(d), chargedFormatted = null;
+  let chargedToYou = paidAmount(d), chargedFormatted = null;
   if (chargedToYou == null) {
     const h = historyTotal(entry?.total_amount);
     if (h) ({ amount: chargedToYou, formatted: chargedFormatted } = h);

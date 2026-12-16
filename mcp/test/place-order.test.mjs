@@ -249,9 +249,11 @@ for (const serverMode of [false, true]) {
 // order_details (both order_history/purchase/{id} and purchase_tracking) key
 // the id as order_id and have no purchase_id. PID is a group order ("Avi and
 // friends", host paying, split_payment false): total_price is the whole
-// order (27090) while payment_amount is what the user was charged (13494, the
-// ILS 134.94 the order_history row shows). REG is a regular order, where the
-// two are the same.
+// order (27090) while the user was charged 13494 (the ILS 134.94 the
+// order_history row shows). Live tracking's payment_amount/payments hold the
+// whole group's payment (27090), as Wolt returns it for this order, so they
+// must not become chargedToYou. REG is a regular order, where the two are the
+// same.
 reset();
 {
   const PID = "6b226fde0d340dc4d80b7884";
@@ -271,7 +273,7 @@ reset();
   const live = {
     drivers: [{ delivering_your_order: true, tracking_id: "t1", vehicle: "motorcycle", delivery_eta: { $date: ETA } }],
     expires_in_seconds: 10,
-    order_details: { ...historyDetail, status: "fetched", delivery_eta: { $date: ETA - 60e3 }, payment_amount: 13494, payments: [{ amount: 13494, name: "Mastercard", payment_time: { $date: ETA - 3600e3 }, method: { type: "card" } }], client_pre_estimate: "30-40" }
+    order_details: { ...historyDetail, status: "fetched", delivery_eta: { $date: ETA - 60e3 }, payment_amount: 27090, payments: [{ amount: 27090, name: "Mastercard", payment_time: { $date: ETA - 3600e3 }, method: { type: "card" } }], client_pre_estimate: "30-40" }
   };
   let tracking = { status: 200, body: live };
   const seen = [];
@@ -299,9 +301,10 @@ reset();
   assert.equal(r.json.preEstimate, "30-40 min");
   assert.equal(r.json.total, 27090, "total is the whole group order (total_price)");
   assert.equal(r.json.totalFormatted, "270.90 ILS");
-  assert.equal(r.json.chargedToYou, 13494, "chargedToYou is what the user paid (payment_amount)");
+  assert.equal(r.json.chargedToYou, 13494, "chargedToYou is the user's share, not live tracking's group payment_amount");
   assert.equal(r.json.chargedToYouFormatted, "134.94 ILS");
   assert.equal(r.json.active, true);
+  const statusAmounts = { total: r.json.total, chargedToYou: r.json.chargedToYou };
 
   r = await call("get_active_orders", {});
   assert(!r.isError, r.text);
@@ -333,6 +336,9 @@ reset();
   assert.equal(r.json.chargedToYou, 13494, "detail has no payment_amount, so the history row's charged amount");
   assert.equal(r.json.chargedToYouFormatted, "134.94 ILS");
   assert.deepEqual(r.json.items, historyDetail.items, "line items still there for reordering");
+  const same = { total: group.total, chargedToYou: group.chargedToYou };
+  assert.deepEqual(statusAmounts, same, "get_order_status and get_order_history agree on both amounts");
+  assert.deepEqual({ total: r.json.total, chargedToYou: r.json.chargedToYou }, same, "get_order and get_order_history agree on both amounts");
   r = await call("get_order", { purchase_id: REG });
   assert(!r.isError, r.text);
   assert.equal(r.json.total, 4500);
@@ -353,14 +359,15 @@ reset();
   assert.match(r.json.etaNote, /live tracking didn't answer \(HTTP 503\)/);
 
   // Takeaway the venue hasn't accepted yet: no ETA, and it says why.
-  tracking = { status: 200, body: { drivers: [], expires_in_seconds: 10, order_details: { ...historyDetail, delivery_method: "takeaway", status: "received", payment_amount: 13494 } } };
+  tracking = { status: 200, body: { drivers: [], expires_in_seconds: 10, order_details: { ...historyDetail, delivery_method: "takeaway", status: "received", payment_amount: 27090 } } };
   r = await call("get_order_status", { order_id: PID });
   assert.equal(r.json.deliveryMethod, "takeaway");
   assert.equal(r.json.courier, undefined);
   assert.match(r.json.etaNote, /hasn't accepted/);
+  assert.equal(r.json.chargedToYou, 13494, "live payment_amount (the group's) never becomes chargedToYou");
 
   // Delivered: no ETA because it's finished.
-  tracking = { status: 200, body: { drivers: [], expires_in_seconds: 10, order_details: { ...historyDetail, status: "delivered", delivery_time: { $date: ETA }, payment_amount: 13494 } } };
+  tracking = { status: 200, body: { drivers: [], expires_in_seconds: 10, order_details: { ...historyDetail, status: "delivered", delivery_time: { $date: ETA }, payment_amount: 27090 } } };
   r = await call("get_order_status", { order_id: PID });
   assert.equal(r.json.deliveredAt, new Date(ETA).toISOString());
   assert.match(r.json.etaNote, /finished order/);
